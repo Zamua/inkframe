@@ -90,5 +90,3 @@ struct Paper: View {
             .ignoresSafeArea()
     }
 }
-
-let inkRed = Color(red: 0.78, green: 0.2, blue: 0.17)

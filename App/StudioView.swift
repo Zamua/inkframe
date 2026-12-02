@@ -39,7 +39,7 @@ struct StudioView: View {
             }
         }
         .onOpenURL(perform: open)
-        .tint(inkRed)
+        .tint(Accent.ink)
         .fullScreenCover(item: $run) { run in
             SendStage(run: run) {
                 Task { await run.send(with: scanner) }
@@ -74,7 +74,7 @@ struct StudioView: View {
                 ZStack {
                     Color(white: 0.92)
                     if loading {
-                        ProgressView().controlSize(.large)
+                        ProgressView().controlSize(.large).tint(.secondary)
                     } else {
                         VStack(spacing: 10) {
                             Image(systemName: "photo.badge.plus")
@@ -82,7 +82,7 @@ struct StudioView: View {
                             Text("Choose a photo")
                                 .font(.headline)
                         }
-                        .foregroundStyle(inkRed)
+                        .foregroundStyle(.secondary)
                     }
                 }
                 .aspectRatio(1, contentMode: .fit)
@@ -101,7 +101,7 @@ struct StudioView: View {
                     .id(studio.previewVersion)
                     .transition(.opacity)
             }
-            if studio.loading { ProgressView().controlSize(.large) }
+            if studio.loading { ProgressView().controlSize(.large).tint(.secondary) }
         }
         .allowsHitTesting(false)
     }
@@ -162,27 +162,39 @@ struct StudioView: View {
             PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label("Photos", systemImage: "photo.on.rectangle")
             }
+            .tint(.primary)
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
             // A long press offers the diagnostics, even with no photo: then
             // the button only looks off, and a tap does nothing.
-            Menu {
-                diagnostics
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "wave.3.right")
-                    Text("Send to frame")
+            Button(action: startSend) { sendLabel }
+                .buttonStyle(.glassProminent)
+                .tint(sendFill)
+                .contextMenu {
+                    diagnostics
+                } preview: {
+                    // The bar lifts only the label off its glass: show the
+                    // whole capsule instead.
+                    sendLabel
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 14)
+                        .background(sendFill, in: .capsule)
                 }
-                .fontWeight(.semibold)
-                .padding(.horizontal, 6)
-                .foregroundStyle(studio.canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiaryLabel)))
-            } primaryAction: {
-                startSend()
-            }
-            .buttonStyle(.glassProminent)
-            .accessibilityHint(studio.canSend ? "" : "Pick a photo first. Touch and hold for frame tools.")
+                .accessibilityHint(studio.canSend ? "" : "Pick a photo first. Touch and hold for frame tools.")
         }
+    }
+
+    private var sendFill: Color { studio.canSend ? Accent.ink : Accent.offFill }
+
+    private var sendLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "wave.3.right")
+            Text("Send to frame")
+        }
+        .fontWeight(.semibold)
+        .padding(.horizontal, 6)
+        .foregroundStyle(studio.canSend ? Accent.onInk : Accent.onOffFill)
     }
 
     private func startSend() {
