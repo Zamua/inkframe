@@ -4,7 +4,9 @@ import Foundation
 /// APDUs, after `FrameDetector` has read its status and info
 /// (docs/protocol.md).
 ///
-/// 1. The lock ID read, which the protocol expects before every operation.
+/// 1. The lock ID read, which the protocol puts before every operation. Its
+///    value is not used, so a frame that leaves it unanswered still gets
+///    step 2.
 /// 2. The "refresh screen" operation frame and the write start, whose reply
 ///    names the first packet the frame wants.
 /// 3. The packets the frame asks for: each reply names the next one, again or
@@ -26,8 +28,8 @@ public struct VidaBayDriver: FrameDriver {
     /// A backstop on a frame that keeps asking for packets again: at most
     /// this many sendings per packet of the picture, all told.
     public static let maxSendingsPerPacket = 3
-    /// Sendings of one write command, the first included, while the frame
-    /// leaves it unanswered.
+    /// Sendings of one command after the opener, the first included, while
+    /// the frame leaves it unanswered.
     public static let triesWhenUnanswered = 3
     public static let pauseBeforeSendingAgain: Duration = .milliseconds(150)
     public static let pauseBeforeRefresh: Duration = .milliseconds(100)
@@ -51,8 +53,7 @@ public struct VidaBayDriver: FrameDriver {
                       pause: @Sendable (Duration) async -> Void) async -> WriteOutcome {
         guard canWrite(identity), case let .vidaBay(info) = identity else { return .unsupported(identity) }
         do throws(Interrupted) {
-            guard case let .reply(lockID) = await link.answer(to: VidaBayProtocol.lockIDRead(session: info.session)),
-                  VidaBayReply(lockID).carriesSuccess else { throw Interrupted() }
+            try await readLockID(session: info.session, link: link, pause: pause)
             try await transfer(VidaBayProtocol.chunks(screen.packed), info: info, link: link, onStep: onStep,
                                pause: pause)
             await pause(Self.pauseBeforeRefresh)
@@ -65,6 +66,20 @@ public struct VidaBayDriver: FrameDriver {
 
     /// Stops a write before the refresh.
     private struct Interrupted: Error {}
+
+    /// The lock ID read, sent again while the frame leaves it unanswered.
+    /// Nothing uses its value, so a frame still silent after the last sending
+    /// gets the operation frame anyway, and its acknowledgement decides. A
+    /// refusal or a lost link stops the write.
+    private func readLockID(session: [UInt8], link: some FrameLink,
+                            pause: @Sendable (Duration) async -> Void) async throws(Interrupted) {
+        switch await link.answer(to: VidaBayProtocol.lockIDRead(session: session), tries: Self.triesWhenUnanswered,
+                                 pausing: Self.pauseBeforeSendingAgain, pause: pause) {
+        case .silent: return
+        case let .reply(response) where VidaBayReply(response).carriesSuccess: return
+        case .reply, .lost, .unsendable: throw Interrupted()
+        }
+    }
 
     /// The reply to a write command, sent again while the frame leaves it
     /// unanswered. Anything but a reply stops the write.
