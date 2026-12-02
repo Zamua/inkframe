@@ -148,16 +148,19 @@ struct StudioView: View {
 
     // MARK: The bar
 
+    /// The diagnostics, both read-only.
+    @ViewBuilder private var diagnostics: some View {
+        Button(IdentifyFrame.title, systemImage: "magnifyingglass") {
+            Task { report = await IdentifyFrame.run(with: scanner) }
+        }
+        Button("Last send details", systemImage: "list.bullet.rectangle") { report = lastSend }
+            .disabled(lastSend == nil)
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            // The diagnostics, both read-only, with or without a photo.
-            Menu("Frame tools", systemImage: "ellipsis") {
-                Button(IdentifyFrame.title, systemImage: "magnifyingglass") {
-                    Task { report = await IdentifyFrame.run(with: scanner) }
-                }
-                Button("Last send details", systemImage: "list.bullet.rectangle") { report = lastSend }
-                    .disabled(lastSend == nil)
-            }
+            // Also here, because Send is off until there is a photo.
+            Menu("Frame tools", systemImage: "ellipsis") { diagnostics }
         }
         ToolbarItem(placement: .bottomBar) {
             PhotosPicker(selection: $pickerItem, matching: .images) {
@@ -166,13 +169,18 @@ struct StudioView: View {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-            Button(action: startSend) {
+            // A long press offers the diagnostics.
+            Menu {
+                diagnostics
+            } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "wave.3.right")
                     Text("Send to frame")
                 }
                 .fontWeight(.semibold)
                 .padding(.horizontal, 6)
+            } primaryAction: {
+                startSend()
             }
             .buttonStyle(.glassProminent)
             .disabled(!studio.canSend)
