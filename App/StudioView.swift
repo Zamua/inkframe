@@ -158,10 +158,6 @@ struct StudioView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            // Also here, because Send is off until there is a photo.
-            Menu("Frame tools", systemImage: "ellipsis") { diagnostics }
-        }
         ToolbarItem(placement: .bottomBar) {
             PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label("Photos", systemImage: "photo.on.rectangle")
@@ -169,7 +165,8 @@ struct StudioView: View {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-            // A long press offers the diagnostics.
+            // A long press offers the diagnostics, even with no photo: then
+            // the button only looks off, and a tap does nothing.
             Menu {
                 diagnostics
             } label: {
@@ -179,11 +176,12 @@ struct StudioView: View {
                 }
                 .fontWeight(.semibold)
                 .padding(.horizontal, 6)
+                .foregroundStyle(studio.canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiaryLabel)))
             } primaryAction: {
                 startSend()
             }
             .buttonStyle(.glassProminent)
-            .disabled(!studio.canSend)
+            .accessibilityHint(studio.canSend ? "" : "Pick a photo first. Touch and hold for frame tools.")
         }
     }
 
