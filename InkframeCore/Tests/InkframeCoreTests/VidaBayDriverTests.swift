@@ -239,8 +239,10 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let (outcome, log) = await write(frame)
         #expect(outcome == .shown)
         #expect(Array(frame.sent.prefix(3 + silences)) == opener + Array(repeating: read, count: silences + 1))
-        #expect(log.pauses.filter { $0.0 == VidaBayDriver.pauseBeforeSendingAgain }.prefix(silences)
-            .map(\.sentBefore) == (1...silences).map { opener.count + $0 })
+        // After the quiet before the first command, a longer quiet before each new sending.
+        let quiet = log.pauses.dropFirst().prefix(silences)
+        #expect(quiet.map(\.0) == Array(VidaBayDriver.quietBeforeSendingAgain.prefix(silences)))
+        #expect(quiet.map(\.sentBefore) == (1...silences).map { opener.count + $0 })
     }
 
     @Test func aLockIDReadThatStaysUnansweredStillLeadsToTheWrite() async {
@@ -342,8 +344,8 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(frame.packetIndices == Array(1...100) + Array(repeating: 100, count: last - 1) + Array(101...223))
         // Sent again by the phone, not asked for by the frame: one step.
         #expect(log.steps.filter { $0 == .sending(100, of: 223) }.count == 1)
-        // The quiet pause, two pauses before sending again, then the refresh's own.
-        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(150), .milliseconds(150),
+        // The quiet pause, a longer quiet before each new sending, then the refresh's own.
+        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(500), .seconds(1), .milliseconds(1500),
                                          .milliseconds(100), .milliseconds(150), .milliseconds(150)])
     }
 

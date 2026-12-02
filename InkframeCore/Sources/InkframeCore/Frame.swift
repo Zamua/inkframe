@@ -130,7 +130,8 @@ public enum FrameDetector {
     /// A reply carrying `90 00`; nil for a refusal.
     private static func accepted(_ command: [UInt8], _ link: some FrameLink,
                                  pause: @Sendable (Duration) async -> Void) async throws(NoAnswer) -> VidaBayReply? {
-        switch await link.answer(to: command, tries: triesPerRead, pausing: pauseBeforeAskingAgain, pause: pause) {
+        let quiet = Array(repeating: pauseBeforeAskingAgain, count: triesPerRead - 1)
+        switch await link.answer(to: command, againAfter: quiet, pause: pause) {
         case .lost, .silent: throw NoAnswer()
         case .unsendable: return nil
         case let .reply(response):
