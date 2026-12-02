@@ -59,12 +59,14 @@ the app does not use.
   Support, no backup), `PhotoRenderer` decodes, crops and makes the preview.
   `SendStage` is the full-screen send (outline, pour, result in place),
   `SendRun` its model (phases and endings, fed the write's steps through an
-  `AsyncStream` so the write never waits for the screen), and `Hold` the
+  `AsyncStream` so the write never waits for the screen), `SheetHaptics`
+  the haptics under the scan sheet, and `Hold` the
   hold's real-size geometry (`SnapFrame` in millimetres). `FrameScanner` is
   the Core NFC adapter: it runs one `FrameOperation` per scan and returns its
   result, or nil when no frame was reached. `IdentifyFrame` runs the probe
-  (the top-right menu, "Identify frame"); `SendRun` records each send through a
-  `RecordingLink` for "Last send details" (same menu, memory only); both
+  (Send's long press or the top-right menu, "Identify frame"); `SendRun`
+  records each send through a `RecordingLink` for "Last send details" (same
+  menus, memory only); both
   show in `DiagnosticReportView` to copy or share. `InboxPhoto` takes a
   photo another app hands over (Share → inkframe): Info.plist registers the
   app as a viewer of `public.image`, iOS copies the file into
@@ -128,5 +130,16 @@ the app does not use.
   stops). A 13 Pro send stalled there with Core NFC's ~1.3 s wait. The send
   stage fades its frame guide (and the close button) for 0.15 s before
   closing, so the guide never slides over the studio.
+- v1.5.3: a command after the opener left unanswered is sent again after
+  0.5 s, 1 s, then 1.5 s of quiet (4 sendings, about 8 s), not 150 ms: a
+  send stalled at packet 129 for three quick sendings, and the same frame
+  wrote cleanly on the next try, so it was the hold, not the frame. The
+  found moment no longer relies on SwiftUI's sensory feedback, which was not
+  felt under the scan sheet: `SheetHaptics` vibrates through the system
+  sound server, then taps at the first packet, each quarter and the redraw.
+  The sheet keeps "Found your frame. Keep still." to the redraw, and the
+  stage shows it as a green pill by a green outline, above the sheet.
+  Identify and Last send details are back on Send's long press, and stay
+  in the top-right menu for when there is no photo.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
