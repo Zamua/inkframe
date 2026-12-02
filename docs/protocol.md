@@ -79,14 +79,15 @@ runs on the phone's field and needs a moment to charge):
    operation. Nothing uses its value: VidaBay's app logs it and moves on, and
    Inkframe does not keep it.
 
-A lost link here means the phone moved. A read left unanswered is sent again
-150 ms later, up to 3 sendings in all. A status or info read still
+A lost link here means the phone moved. A status or info read left
+unanswered is sent again 150 ms later, up to 3 sendings in all; one still
 unanswered, like a lost link, ends the attempt as interrupted, to try again.
-A lock ID read still unanswered does not: some frames take longer over it
-than Core NFC waits (VidaBay's Android app allows 3 s, and Core NFC's reply
-timeout cannot be set), so the operation frame goes next and its
-acknowledgement decides. A reply without `90 00` means a frame that does not
-speak this protocol.
+The lock ID read is sent again like the write's commands (below), and one
+still unanswered does not end it: some frames take longer over it than Core
+NFC waits (VidaBay's Android app allows 3 s, and Core NFC's reply timeout
+cannot be set), so the operation frame goes next and its acknowledgement
+decides. A reply without `90 00` means a frame that does not speak this
+protocol.
 
 ### Identify, then drive
 
@@ -133,10 +134,12 @@ over plain NFC-A, not these.)
    is drawn. A reply too short to read, or none at all while the frame is
    busy redrawing, keeps the polls going.
 
-A command of steps 4 to 6 left unanswered is sent again 150 ms later, up to
-3 sendings in all, and the frame's reply decides what follows: a frame that
-took a packet but answered too late asks for the next one. A lost link, a
-command unanswered 3 times, a refused operation frame or write start, a
+A command of steps 4 to 6 left unanswered is sent again after a quiet
+that grows each time (0.5 s, 1 s, then 1.5 s), up to 4 sendings and about
+8 s in all: a frame that lost the field for a moment, as the phone slipped,
+gets time to come back before it is asked again. The frame's reply decides
+what follows: a frame that took a packet but answered too late asks for the
+next one. A lost link, a command unanswered 4 times, a refused operation frame or write start, a
 packet reply with no packet number (or packet 0), or more than 3 sendings
 per packet of the picture in all stops the write before the refresh, and
 the picture on the frame does not change: nothing is drawn until the
@@ -187,7 +190,8 @@ has no driver for them and writes nothing to them.
 
 ## Identify frame
 
-The menu at the top right offers "Identify frame", a read-only diagnostic.
+Pressing and holding Send to frame, or the menu at the top right, offers
+"Identify frame", a read-only diagnostic.
 It sends the status query; a frame that takes APDUs then gets the info read,
 and chip `26 52` gets the info read in each form a phone can send (inside an
 APDU, as the bare frame, with its fifth byte made a length, and as its first
