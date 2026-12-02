@@ -65,14 +65,19 @@ the app does not use.
   result, or nil when no frame was reached. `IdentifyFrame` runs the probe
   (long-press Send, "Identify frame"); `SendRun` records each send through a
   `RecordingLink` for "Last send details" (same menu, memory only); both
-  show in `DiagnosticReportView` to copy or share.
+  show in `DiagnosticReportView` to copy or share. `InboxPhoto` takes a
+  photo another app hands over (Share → inkframe): Info.plist registers the
+  app as a viewer of `public.image`, iOS copies the file into
+  `Documents/Inbox` and opens the app (`onOpenURL`), and the copy is deleted
+  once read. No share extension: one could not open the app without the
+  responder-chain workaround.
   Debug builds take
   `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
   or `-mockStage play` (with `-mockEnding ask`) for a whole send, to show the
   stage in the simulator, which has no NFC; `-mockIdentify YES` shows the
   identify report for a model `26 52` frame, and `-mockLastSend YES` the
   details of a send to `MockFrame` that goes silent at packet 90.
-- `Config/`: Info.plist (AID list, export compliance) and entitlements, kept
+- `Config/`: Info.plist (AID list, export compliance, the image document type) and entitlements, kept
   out of `App/` so they are not copied as resources.
 - `Inkframe.xcodeproj`: hand-written, objectVersion 77. Simulator build:
   `xcodebuild -project Inkframe.xcodeproj -scheme Inkframe -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/build/inkframe/sim build`.
@@ -107,5 +112,9 @@ the app does not use.
   dropped at about packet 90; v1.4.1 wrote it).
 - v1.4.2: the app's name is lowercase, "inkframe", in its title, copy, NFC
   prompt and diagnostic reports, matching the home-screen name.
+- v1.5.0: inkframe is in the share sheet. Share a photo from Photos (or an
+  image from Files) to inkframe and the app opens with it on the card,
+  framed whole, replacing the last photo; an idle send stage or report
+  closes first.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
