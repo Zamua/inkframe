@@ -75,13 +75,18 @@ runs on the phone's field and needs a moment to charge):
    firmware name in ASCII, padded with spaces; bytes 21-22 and 23-24 the
    screen's width and height, big-endian. The reply's last 4 bytes are the
    session value, S, which every later command ends with.
-3. **Lock ID read**: `00 4A 01 09 00`, 23 zeros, S. The frame expects it
-   before every operation. Inkframe reads it and does nothing with it.
+3. **Lock ID read**: `00 4A 01 09 00`, 23 zeros, S. It comes before every
+   operation. Nothing uses its value: VidaBay's app logs it and moves on, and
+   Inkframe does not keep it.
 
 A lost link here means the phone moved. A read left unanswered is sent again
-150 ms later, up to 3 sendings in all; one still unanswered, like a lost
-link, ends the attempt as interrupted, to try again. A reply without `90 00`
-means a frame that does not speak this protocol.
+150 ms later, up to 3 sendings in all. A status or info read still
+unanswered, like a lost link, ends the attempt as interrupted, to try again.
+A lock ID read still unanswered does not: some frames take longer over it
+than Core NFC waits (VidaBay's Android app allows 3 s, and Core NFC's reply
+timeout cannot be set), so the operation frame goes next and its
+acknowledgement decides. A reply without `90 00` means a frame that does not
+speak this protocol.
 
 ### Identify, then drive
 

@@ -223,12 +223,35 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(frame.sent.allSatisfy(opener.contains))
     }
 
-    @Test(arguments: [silent, lost, reply("", 0x69, 0x82)])
-    func aLockIDReadWithoutAnAnswerInterruptsBeforeAnyWrite(lockID: FrameAnswer) async {
+    @Test(arguments: [lost, reply("", 0x69, 0x82)])
+    func aLockIDReadRefusedOrLostInterruptsBeforeAnyWrite(lockID: FrameAnswer) async {
         let frame = ModelFrame()
         frame.lockID = lockID
         #expect(await write(frame).0 == .interrupted)
         #expect(frame.sent == opener + [VidaBayProtocol.lockIDRead(session: session)])
+    }
+
+    @Test(arguments: [1, 2])
+    func aLockIDReadLeftUnansweredIsSentAgainUntilItIsAnswered(silences: Int) async {
+        let frame = ModelFrame()
+        let read = VidaBayProtocol.lockIDRead(session: session)
+        frame.silentFor[read] = silences
+        let (outcome, log) = await write(frame)
+        #expect(outcome == .shown)
+        #expect(Array(frame.sent.prefix(3 + silences)) == opener + Array(repeating: read, count: silences + 1))
+        #expect(log.pauses.filter { $0.0 == VidaBayDriver.pauseBeforeSendingAgain }.prefix(silences)
+            .map(\.sentBefore) == (1...silences).map { opener.count + $0 })
+    }
+
+    @Test func aLockIDReadThatStaysUnansweredStillLeadsToTheWrite() async {
+        let frame = ModelFrame()
+        let read = VidaBayProtocol.lockIDRead(session: session)
+        frame.lockID = silent
+        #expect(await write(frame).0 == .shown)
+        #expect(frame.sent.filter { $0 == read }.count == VidaBayDriver.triesWhenUnanswered)
+        #expect(frame.sent.prefix(opener.count + VidaBayDriver.triesWhenUnanswered + 2)
+            .suffix(2) == [VidaBayProtocol.refreshScreenOperation(session: session), writeStart])
+        #expect(frame.packetIndices == Array(1...223))
     }
 
     @Test(arguments: [lost, reply("", 0x6A, 0x81), reply("50 20 6A 81 09 00 01 00")])
