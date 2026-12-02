@@ -130,13 +130,15 @@ final class SendRun: Identifiable {
         let exchanges: [SendLog.Exchange]
     }
 
-    /// The scan sheet keeps saying the frame was found until the packets go.
+    /// The scan sheet keeps saying the frame was found, and to keep still,
+    /// all the way to the redraw, with a tap now and then to say it again.
     private static func write(_ screen: VidaBayScreen, events: AsyncStream<Progress>.Continuation)
         -> FrameOperation<Sent> {
         { application, link, say in
             let recording = RecordingLink(link)
             let outcome = await FrameSend.run(screen, application: application, link: recording) { step in
                 if let message = progress(step) { say(message) }
+                if tapsToKeepStill(step) { SheetHaptics.keepStill() }
                 events.yield(.step(step))
             }
             say(outcome == .shown ? "Done." : "Finished.")
@@ -150,9 +152,20 @@ final class SendRun: Identifiable {
         case let .sending(index, of: count):
             let percent = index * 100 / count
             return index == 1 || percent / 10 != (index - 1) * 100 / count / 10
-                ? "Sending... \(percent)%. Keep still." : nil
+                ? "\(FrameScanner.foundMessage)\nSending \(percent)%" : nil
         case .refreshing:
-            return "Drawing it on your frame. Keep still until it says Done."
+            return "Drawing it on your frame.\nKeep still until it says Done."
+        }
+    }
+
+    /// A tap as the first packet goes, at each quarter of the picture after
+    /// it, and as the redraw starts.
+    nonisolated private static func tapsToKeepStill(_ step: WriteStep) -> Bool {
+        switch step {
+        case let .sending(index, of: count):
+            index == 1 || (index < count && index * 4 / count != (index - 1) * 4 / count)
+        case .refreshing:
+            true
         }
     }
 
