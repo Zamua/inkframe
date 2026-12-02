@@ -40,9 +40,9 @@ the app does not use.
 ## Layout and commands
 
 - `InkframeCore/`: Swift package, the domain, with no Core NFC or UIKit.
-  `APDU.swift` (responses, the `FrameLink` a write talks through and its
-  `LinkAnswer`s), `Frame.swift` (`FrameIdentity`, `FrameDetector`, the
-  `FrameDriver` protocol, `FrameSend` that runs identify then a driver,
+  `APDU.swift` (responses, the `FrameLink` a write talks through, its
+  `LinkAnswer`s and the `Unanswered` back-off every command shares),
+  `Frame.swift` (`FrameIdentity`, `FrameDetector`, the `FrameDriver` protocol, `FrameSend` that runs identify then a driver,
   `WriteStep`, `WriteOutcome`), `VidaBay.swift` (command bytes, reply
   offsets, `VidaBayInfo`), `VidaBayDriver.swift` (the APDU write),
   `FrameProbe.swift` (the read-only identify probe and its text report),
@@ -153,5 +153,11 @@ the app does not use.
   nothing), and its long press is a `contextMenu` with a custom preview (the
   bar would lift only the label off its glass). The gallery button is
   neutral glass; the placeholder and spinners are secondary gray.
+- v1.5.6: the opener's status and info reads get the same back-off as
+  every later command (`Unanswered`: 0.5 s, 1 s, then 1.5 s of quiet, 4
+  sendings), not 150 ms: a frame answered the status query, then left the
+  info read unanswered three quick times. The 600 ms settle stays (the
+  first command answered every time). The interrupted ending adds: shift
+  the frame a little along the top of the phone if it stops again.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
