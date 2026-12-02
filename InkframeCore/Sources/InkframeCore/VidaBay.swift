@@ -55,16 +55,6 @@ public enum VidaBayProtocol {
         imagePacket(index: packets + 1, chunk: [UInt8](repeating: 0, count: chunkSize + 1))
     }
 
-    /// The image bytes with the 12,000 around their middle sent twice: the
-    /// first half, then the 6,000 bytes either side of the middle, then the
-    /// second half (`VidaBayInfo.repeatsTheMiddle`). Smaller images go as
-    /// they are.
-    public static func repeatingTheMiddle(_ bytes: [UInt8]) -> [UInt8] {
-        let half = bytes.count / 2
-        guard bytes.count > 12_000 else { return bytes }
-        return Array(bytes[..<half] + bytes[(half - 6_000)..<(half + 6_000)] + bytes[half...])
-    }
-
     /// Starts the redraw, and is sent again as a status poll until the reply's
     /// function bytes are `09 03`.
     public static func refresh(session: [UInt8]) -> [UInt8] {
@@ -203,11 +193,4 @@ public struct VidaBayInfo: Sendable, Equatable {
     /// Firmware that takes one more packet, all zeros, after the picture's
     /// last: version 501 and up.
     public var takesATrailingPacket: Bool { (version ?? 0) > 500 }
-
-    /// Firmware that takes 12,000 bytes from the middle of the picture twice
-    /// (`VidaBayProtocol.repeatingTheMiddle(_:)`): `SN60` and `SN3H-W`
-    /// firmware from version 104.
-    public var repeatsTheMiddle: Bool {
-        (firmware.hasPrefix("SN60") || firmware.hasPrefix("SN3H-W")) && (version ?? 0) >= 104
-    }
 }

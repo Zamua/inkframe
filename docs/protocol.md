@@ -31,7 +31,11 @@ included or quoted. Byte values are facts of the wire protocol.
   stops polling 50 seconds after the frame is found.
 - A frame that stays connected but does not answer in time shows up as Core
   NFC's "tag response error" (code 102). During the redraw that is normal, and
-  the write asks again.
+  the write asks again. An app cannot set how long Core NFC waits for a
+  reply, while the official Android app waits up to 3 seconds for each
+  command up to the last packet and 30 seconds while polling the refresh, so
+  a reply that is merely slow can fail only on an iPhone. Inkframe therefore
+  sends a command left unanswered again (below).
 
 ## Framing
 
@@ -61,7 +65,8 @@ its payload must start with `90 00`.
 
 ## Opening an operation
 
-Every operation starts the same way, 100 ms after connecting:
+Every operation starts the same way, 600 ms after connecting (the frame
+runs on the phone's field and needs a moment to charge):
 
 1. **Status query**: `00 00 00 00 01`, then zeros. Payload bytes 2-3 are the
    chip ID and byte 5 the cipher type. Chip `26 52` marks a variant that
@@ -73,7 +78,9 @@ Every operation starts the same way, 100 ms after connecting:
 3. **Lock ID read**: `00 4A 01 09 00`, 23 zeros, S. The frame expects it
    before every operation. Inkframe reads it and does nothing with it.
 
-A lost link here means the phone moved. Silence, or a reply without `90 00`,
+A lost link here means the phone moved. A read left unanswered is sent again
+150 ms later, up to 3 sendings in all; one still unanswered, like a lost
+link, ends the attempt as interrupted, to try again. A reply without `90 00`
 means a frame that does not speak this protocol.
 
 ### Identify, then drive
@@ -91,39 +98,44 @@ unsupported, with what was found, and nothing is written.
 
 The firmware's version is the number after the last hyphen of its name,
 without the `V`: 103 for `SN3G-31-V103`. When that is not a number, the first
-12 characters of the name are tried the same way. The official app changes two
-details of the write by version, and Inkframe does the same:
-
-- **Version 501 and up** takes a trailing packet after the last one (step 6).
-- **`SN60` and `SN3H-W` firmware from version 104** takes the 12,000 bytes
-  around the middle of the image twice (see "The image").
-
-No frame with such firmware has been tried.
+12 characters of the name are tried the same way. For frames reached this
+way, the official app changes one detail of the write by version, and
+Inkframe does the same: **version 501 and up** takes a trailing packet after
+the last one (step 6). No such frame has been tried. Nothing else about the
+write depends on the firmware or model; `SN3G-31-V103` and `SN3H-G-31-V100`
+are written the same way. (Other rules in the official app, such as sending
+the middle of the image twice for some firmware, belong to frames reached
+over plain NFC-A, not these.)
 
 ## Writing a picture
 
 4. **Operation**: `00 4A 09 00 00 FF`, 22 zeros, S. Names the operation,
    "refresh screen". The reply must carry `90 00`; its status is not judged.
 5. **Write start**: `00 4A 09 01 02`, the packet count (2 bytes, big-endian),
-   21 zeros, S. The reply must have status `00` and ask for packet 1.
+   21 zeros, S. The reply must carry `90 00`, have status `00` and name the
+   first packet the frame wants (packet 1 so far).
 6. **Packets**, numbered from 1: `00 4A 09 02`, the packet number (2 bytes,
    big-endian), a 181-byte chunk (below), then one `00`. A 188-byte body with
-   no session value. Each reply names the packet the frame wants next. It
-   may ask for the same packet again; Inkframe sends it again at most twice
-   in a row. After the last packet the frame asks for one past the end, and
-   any number past the end is accepted. Firmware from version 501 then gets
-   a trailing packet: the next number, 181 zeros and `00`. Its reply is not
-   judged.
+   no session value. Each reply names the packet the frame wants next, and
+   that packet is sent, whatever the order: the frame may ask for the same
+   one again, or another. Its status is not judged, as in the official app.
+   A number past the last packet means every packet is in. Firmware from
+   version 501 then gets a trailing packet: the next number, 181 zeros and
+   `00`. Its reply is not judged.
 7. **Refresh**: after 100 ms, `00 4A 05 00`, 24 zeros, S. It starts the
    redraw and is sent again every 150 ms as a status poll, until a reply's
    function bytes are `09 03`. That reply's status is `00` when the picture
    is drawn. A reply too short to read, or none at all while the frame is
    busy redrawing, keeps the polls going.
 
-Anything unexpected before the refresh (a lost link, a refused command, a
-request for a packet out of order) stops the write, and the picture on the
-frame does not change: nothing is drawn until the refresh. Once the refresh
-has gone, the polls stop at `09 03`, a lost link, 250 polls or the 50-second
+A command of steps 4 to 6 left unanswered is sent again 150 ms later, up to
+3 sendings in all, and the frame's reply decides what follows: a frame that
+took a packet but answered too late asks for the next one. A lost link, a
+command unanswered 3 times, a refused operation frame or write start, a
+packet reply with no packet number (or packet 0), or more than 3 sendings
+per packet of the picture in all stops the write before the refresh, and
+the picture on the frame does not change: nothing is drawn until the
+refresh. Once the refresh has gone, the polls stop at `09 03`, a lost link, 250 polls or the 50-second
 limit; without a `09 03`, Inkframe asks the person whether the picture is on
 the frame.
 
@@ -153,9 +165,6 @@ the frame.
 - A full picture is 223 packets. The last one carries only 40 bytes of the
   picture, sent as zeros, so the bottom row's 160 leftmost pixels always come
   out black.
-- For `SN60` and `SN3H-W` firmware from version 104, the 40,000 bytes are sent
-  as 52,000: the first half, then the 12,000 bytes centred on the middle (bytes
-  14,000 to 25,999), then the second half. That is 289 packets.
 
 ## The 26 52 variant
 
@@ -182,6 +191,11 @@ selected AID and the tag's historical bytes (which name the chip's maker and
 model, not the one chip), each command, the raw reply or what happened instead (no answer, refused by Core
 NFC, link lost), the chip and cipher, and what the frame was identified as,
 as text to copy or share. It writes nothing and sends nothing anywhere.
+
+The same menu has "Last send details": the last send that reached a frame,
+exchange by exchange (each command named, the start of each reply, the time
+each took), with counts of packets, re-sends and unanswered commands. Packet
+data and the lock ID are not shown, and the details are kept in memory only.
 
 ## What Inkframe never sends
 

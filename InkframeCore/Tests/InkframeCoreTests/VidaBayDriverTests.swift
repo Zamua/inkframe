@@ -17,6 +17,9 @@ private final class ModelFrame: FrameLink, @unchecked Sendable {
         poll < 3 ? frameReply([0x05, 0x00]) : frameReply([0x09, 0x03])
     }
 
+    /// How many times each command goes unanswered before it gets its reply.
+    var silentFor: [[UInt8]: Int] = [:]
+
     private let lock = NSLock()
     private(set) var sent: [[UInt8]] = []
     private var attempts: [Int: Int] = [:]
@@ -25,6 +28,10 @@ private final class ModelFrame: FrameLink, @unchecked Sendable {
     func transmit(_ command: [UInt8]) async throws -> APDUResponse {
         let answer = lock.withLock { () -> FrameAnswer in
             sent.append(command)
+            if let times = silentFor[command], times > 0 {
+                silentFor[command] = times - 1
+                return .failure(.silent)
+            }
             let function = Array(command.dropFirst(5).prefix(4))
             switch command {
             case VidaBayProtocol.statusQuery: return status
@@ -91,13 +98,13 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let refresh = VidaBayProtocol.refresh(session: session)
         #expect(frame.sent == beforeStart + [writeStart] + packets + [refresh, refresh, refresh])
         #expect(outcome == .shown)
-        #expect(log.pauses.map(\.0) == [.milliseconds(100), .milliseconds(100), .milliseconds(150),
+        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(100), .milliseconds(150),
                                          .milliseconds(150)])
         #expect(log.pauses.first?.sentBefore == 0)
         #expect(log.steps == (1...223).map { .sending($0, of: 223) } + [.refreshing])
     }
 
-    @Test(arguments: ["SN3G-31-V104", "SN3G-31-V500", "SN60-1-V103", "Not a version", ""])
+    @Test(arguments: ["SN3G-31-V104", "SN3H-G-31-V100", "SN3G-31-V500", "SN60-1-V104", "SN3H-W-V120", "Not a version", ""])
     func anyFirmwareWithA400By400ScreenGetsThePictureAsItIs(firmware: String) async {
         let frame = ModelFrame()
         frame.info = infoReply(firmware: firmware)
@@ -152,19 +159,6 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(frame.refreshCount == 0)
     }
 
-    @Test(arguments: ["SN60-1-V104", "SN3H-W-V120"])
-    func firmwareThatRepeatsTheMiddleGetsItRepeated(firmware: String) async {
-        let frame = ModelFrame()
-        frame.info = infoReply(firmware: firmware)
-        let (outcome, log) = await write(frame)
-        let chunks = VidaBayProtocol.chunks(VidaBayProtocol.repeatingTheMiddle(patterned.packed))
-        #expect(chunks.count == 289)
-        #expect(outcome == .shown)
-        #expect(frame.sent.contains(VidaBayProtocol.writeStart(packets: 289, session: session)))
-        #expect(frame.sent.filter { $0.dropFirst(5).starts(with: [0x00, 0x4A, 0x09, 0x02]) }
-            == chunks.enumerated().map { VidaBayProtocol.imagePacket(index: $0.offset + 1, chunk: $0.element) })
-        #expect(log.steps.last == .refreshing && log.steps.dropLast().last == .sending(289, of: 289))
-    }
 
     @Test(arguments: [nil, "A000000003"])
     func anotherApplicationGetsNothingAndNoPause(application: String?) async {
@@ -176,8 +170,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
     }
 
     @Test(arguments: [
-        (silent, WriteOutcome.unsupported(.unknown)),
-        (reply("", 0x6D, 0x00), .unsupported(.unknown)),
+        (reply("", 0x6D, 0x00), WriteOutcome.unsupported(.unknown)),
         (reply("50 20 90 00"), .unsupported(.unknown)),
         (reply("90 00 01 02 26 52 05 01"), .unsupported(.vidaBayHeaderless)),
         (reply("90 00 01 02 26 52"), .unsupported(.vidaBayHeaderless)),
@@ -197,8 +190,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
     }
 
     @Test(arguments: [
-        (silent, WriteOutcome.unsupported(.unknown)),
-        (reply("", 0x6D, 0x00), .unsupported(.unknown)),
+        (reply("", 0x6D, 0x00), WriteOutcome.unsupported(.unknown)),
         (reply("50 20 90 00 01 00 03 00 53 4E"), .unsupported(.unknown)),
         (lost, .interrupted),
     ])
@@ -209,6 +201,28 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(frame.sent == opener)
     }
 
+    @Test(arguments: [VidaBayProtocol.statusQuery, VidaBayProtocol.infoRead])
+    func aReadLeftUnansweredTwiceIsSentAgainAndTheWriteGoesOn(read: [UInt8]) async {
+        let frame = ModelFrame()
+        frame.silentFor[read] = FrameDetector.triesPerRead - 1
+        let (outcome, log) = await write(frame)
+        #expect(outcome == .shown)
+        #expect(frame.sent.filter { $0 == read }.count == FrameDetector.triesPerRead)
+        // The quiet pause, two pauses before asking again, then the write's own.
+        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(150), .milliseconds(150),
+                                         .milliseconds(100), .milliseconds(150), .milliseconds(150)])
+    }
+
+    @Test(arguments: [VidaBayProtocol.statusQuery, VidaBayProtocol.infoRead])
+    func aReadThatStaysUnansweredInterruptsWithNothingWritten(read: [UInt8]) async {
+        let frame = ModelFrame()
+        frame.silentFor[read] = .max
+        #expect(await write(frame).0 == .interrupted)
+        #expect(frame.sent.last == read)
+        #expect(frame.sent.filter { $0 == read }.count == FrameDetector.triesPerRead)
+        #expect(frame.sent.allSatisfy(opener.contains))
+    }
+
     @Test(arguments: [silent, lost, reply("", 0x69, 0x82)])
     func aLockIDReadWithoutAnAnswerInterruptsBeforeAnyWrite(lockID: FrameAnswer) async {
         let frame = ModelFrame()
@@ -217,7 +231,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(frame.sent == opener + [VidaBayProtocol.lockIDRead(session: session)])
     }
 
-    @Test(arguments: [lost, silent, reply("", 0x6A, 0x81), reply("50 20 6A 81 09 00 01 00")])
+    @Test(arguments: [lost, reply("", 0x6A, 0x81), reply("50 20 6A 81 09 00 01 00")])
     func anOperationFrameWithoutAnAcknowledgementStopsBeforeAnyData(operation: FrameAnswer) async {
         let frame = ModelFrame()
         frame.operation = operation
@@ -231,43 +245,59 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(await write(frame).0 == .shown)
     }
 
-    @Test(arguments: [asks([0x09, 0x01], for: 5), asks([0x09, 0x01], for: 1, status: 0x01), reply("", 0x6A, 0x81)])
-    func aStartReplyOtherThanPacketOneStopsBeforeAnyData(start: FrameAnswer) async {
+    @Test func theFirstPacketIsTheOneTheWriteStartNames() async {
+        let frame = ModelFrame()
+        frame.start = asks([0x09, 0x01], for: 5)
+        #expect(await write(frame).0 == .shown)
+        #expect(frame.packetIndices == Array(5...223))
+    }
+
+    @Test(arguments: [
+        asks([0x09, 0x01], for: 0), asks([0x09, 0x01], for: 224), asks([0x09, 0x01], for: 1, status: 0x01),
+        reply("", 0x6A, 0x81), reply("50 20 6A 81 09 01 03 00 00 01"),
+    ])
+    func aStartReplyWithoutAPacketToBeginWithStopsBeforeAnyData(start: FrameAnswer) async {
         let frame = ModelFrame()
         frame.start = start
         #expect(await write(frame).0 == .interrupted)
         #expect(frame.sent == beforeStart + [writeStart])
     }
 
-    @Test func aPacketAskedForAgainIsSentAgainAtMostTwiceInARow() async {
+    @Test func aPacketAskedForAgainIsSentAgain() async {
         let frame = ModelFrame()
-        frame.packet = { index, attempt in asks([0x09, 0x02], for: index == 10 && attempt < 3 ? 10 : index + 1) }
+        frame.packet = { index, attempt in asks([0x09, 0x02], for: index == 10 && attempt < 5 ? 10 : index + 1) }
         let (outcome, log) = await write(frame)
-        #expect(frame.packetIndices == Array(1...9) + [10, 10, 10] + Array(11...223))
-        #expect(log.steps.filter { $0 == .sending(10, of: 223) }.count == 3)
+        #expect(frame.packetIndices == Array(1...9) + Array(repeating: 10, count: 5) + Array(11...223))
+        #expect(log.steps.filter { $0 == .sending(10, of: 223) }.count == 5)
         #expect(outcome == .shown)
     }
 
-    @Test func aThirdRequestForTheSamePacketStopsTheWrite() async {
+    @Test(arguments: [(7, Array(1...5) + Array(7...223)), (4, Array(1...5) + Array(4...223))])
+    func theFrameNamesEachPacketItWants(next: Int, sent: [Int]) async {
+        let frame = ModelFrame()
+        frame.packet = { index, attempt in asks([0x09, 0x02], for: index == 5 && attempt == 1 ? next : index + 1) }
+        #expect(await write(frame).0 == .shown)
+        #expect(frame.packetIndices == sent)
+    }
+
+    @Test func aFrameThatKeepsAskingForTheSamePacketIsStopped() async {
         let frame = ModelFrame()
         frame.packet = { index, _ in asks([0x09, 0x02], for: index == 10 ? 10 : index + 1) }
         #expect(await write(frame).0 == .interrupted)
-        #expect(frame.packetIndices == Array(1...9) + [10, 10, 10])
+        #expect(frame.packetIndices.count == VidaBayDriver.maxSendingsPerPacket * 223)
         #expect(frame.refreshCount == 0)
     }
 
-    @Test(arguments: [7, 4, 0])
-    func aRequestOutOfOrderStopsTheWrite(next: Int) async {
+    @Test func aPacketReplysStatusIsNotJudged() async {
         let frame = ModelFrame()
-        frame.packet = { index, _ in asks([0x09, 0x02], for: index == 5 ? next : index + 1) }
-        #expect(await write(frame).0 == .interrupted)
-        #expect(frame.packetIndices == Array(1...5))
-        #expect(frame.refreshCount == 0)
+        frame.packet = { index, _ in
+            index == 100 ? reply("50 20 6A 81 09 02 03 01 00 65", 0x6A, 0x81) : asks([0x09, 0x02], for: index + 1)
+        }
+        #expect(await write(frame).0 == .shown)
+        #expect(frame.packetIndices == Array(1...223))
     }
 
-    @Test(arguments: [
-        lost, silent, reply("", 0x6A, 0x81), reply("50 20 6A 81 09 02 03 00 00 03"), reply("50 20 90 00 09 02"),
-    ])
+    @Test(arguments: [lost, reply("", 0x6A, 0x81), reply("50 20 90 00 09 02"), asks([0x09, 0x02], for: 0)])
     func aPacketWithoutAUsableReplyStopsTheWriteWithNoRefresh(answer: FrameAnswer) async {
         let frame = ModelFrame()
         frame.packet = { index, _ in index == 100 ? answer : asks([0x09, 0x02], for: index + 1) }
@@ -276,6 +306,40 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(frame.packetIndices == Array(1...100))
         #expect(frame.refreshCount == 0)
         #expect(!log.steps.contains(.refreshing))
+    }
+
+    @Test func aPacketLeftUnansweredIsSentAgainAndTheFramesReplyDecidesWhatFollows() async {
+        let frame = ModelFrame()
+        let last = VidaBayDriver.triesWhenUnanswered
+        frame.packet = { index, attempt in
+            index == 100 && attempt < last ? silent : asks([0x09, 0x02], for: index + 1)
+        }
+        let (outcome, log) = await write(frame)
+        #expect(outcome == .shown)
+        #expect(frame.packetIndices == Array(1...100) + Array(repeating: 100, count: last - 1) + Array(101...223))
+        // Sent again by the phone, not asked for by the frame: one step.
+        #expect(log.steps.filter { $0 == .sending(100, of: 223) }.count == 1)
+        // The quiet pause, two pauses before sending again, then the refresh's own.
+        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(150), .milliseconds(150),
+                                         .milliseconds(100), .milliseconds(150), .milliseconds(150)])
+    }
+
+    @Test func aPacketThatStaysUnansweredStopsTheWriteWithNoRefresh() async {
+        let frame = ModelFrame()
+        frame.packet = { index, _ in index == 100 ? silent : asks([0x09, 0x02], for: index + 1) }
+        let (outcome, log) = await write(frame)
+        #expect(outcome == .interrupted)
+        #expect(frame.packetIndices == Array(1...99)
+            + Array(repeating: 100, count: VidaBayDriver.triesWhenUnanswered))
+        #expect(frame.refreshCount == 0)
+        #expect(!log.steps.contains(.refreshing))
+    }
+
+    @Test func anOperationFrameLeftUnansweredOnceIsSentAgain() async {
+        let frame = ModelFrame()
+        frame.silentFor[VidaBayProtocol.refreshScreenOperation(session: session)] = 1
+        #expect(await write(frame).0 == .shown)
+        #expect(frame.sent.prefix(5) == ArraySlice(beforeStart + [VidaBayProtocol.refreshScreenOperation(session: session)]))
     }
 
     @Test func theLastPacketMayBeAnsweredWithAnyIndexPastTheEnd() async {
@@ -319,5 +383,43 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         frame.refresh = { _ in silent }
         #expect(await write(frame, timeLimit: .zero).0 == .unconfirmed)
         #expect(frame.refreshCount == 1)
+    }
+}
+
+@Suite struct SendLogTests {
+    @Test func theReportCountsReSendsAndHidesTheLockID() async {
+        let frame = ModelFrame()
+        frame.packet = { index, attempt in
+            switch (index, attempt) {
+            case (100, 1): silent
+            case (150, 1): asks([0x09, 0x02], for: 150)
+            default: asks([0x09, 0x02], for: index + 1)
+            }
+        }
+        let link = RecordingLink(frame)
+        let outcome = await FrameSend.run(patterned, application: VidaBayProtocol.applicationID, link: link,
+                                          pause: { _ in })
+        #expect(outcome == .shown)
+        #expect(link.exchanges.map(\.command) == frame.sent)
+        let report = SendLog.report(link.exchanges, outcome: outcome, context: ["App 1.4.1"])
+        #expect(report.contains("Outcome: shown"))
+        #expect(report.contains("Packets: 225 sent, up to packet 223; asked for again by the frame 1, "
+            + "sent again after no answer 1"))
+        #expect(report.contains("Unanswered: 1, link lost: 0"))
+        #expect(report.contains("3. Lock ID read: 50 20 90 00 01 09 0D 00 (lock ID not shown)"))
+        #expect(!report.contains("0A 0B 0C"))
+        #expect(report.contains("... \(link.exchanges.count - 24) more exchanges ..."))
+        #expect(report.hasSuffix("Refresh: 50 20 90 00 09 03 01 00 00 00 00 00 ... 90 00 (0 ms)"))
+    }
+
+    @Test func aShortSendIsShownWhole() async {
+        let frame = ModelFrame()
+        frame.status = lost
+        let link = RecordingLink(frame)
+        let outcome = await FrameSend.run(patterned, application: VidaBayProtocol.applicationID, link: link,
+                                          pause: { _ in })
+        let report = SendLog.report(link.exchanges, outcome: outcome)
+        #expect(report.hasSuffix("Outcome: interrupted (stopped before the refresh)\nExchanges: 1, 0 ms on the link\n"
+            + "Unanswered: 0, link lost: 1\n\n1. Status query: link lost (0 ms)"))
     }
 }

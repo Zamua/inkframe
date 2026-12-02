@@ -5,24 +5,27 @@ import UIKit
 /// The hidden "Identify frame" diagnostic (long-press Send to frame): one
 /// scan of read-only commands (`FrameProbe`) and a report to copy.
 enum IdentifyFrame {
-    @MainActor static func run(with scanner: FrameScanner) async -> IdentifyReport {
-        guard FrameScanner.isAvailable else { return IdentifyReport(text: "This phone can't read NFC.") }
-        let app = aboutTheApp()
+    static let title = "Identify frame"
+
+    @MainActor static func run(with scanner: FrameScanner) async -> DiagnosticReport {
+        guard FrameScanner.isAvailable else { return DiagnosticReport(title: title, text: "This phone can't read NFC.") }
+        let app = DiagnosticReport.aboutTheApp()
         let text = await scanner.run({ application, link, say in
             say("Reading the frame. Keep still...")
             let steps = await FrameProbe.run(link)
             say("Done.")
-            return FrameProbe.report(steps, context: [app, tag(application, historicalBytes: link.tag.historicalBytes)])
+            let tag = tag(application, historicalBytes: link.tag.historicalBytes)
+            return FrameProbe.report(steps, context: [app, tag])
         }, message: "Identify frame (reads only). Hold the frame as for a send.")
-        return IdentifyReport(text: text ?? "No frame was reached: the scan was cancelled or timed out.")
+        return DiagnosticReport(title: title, text: text ?? "No frame was reached: the scan was cancelled or timed out.")
     }
 
     #if DEBUG
     /// The report from a made-up frame with chip `26 52`, for the simulator.
-    @MainActor static func mock() async -> IdentifyReport {
+    @MainActor static func mock() async -> DiagnosticReport {
         let steps = await FrameProbe.run(MockHeaderlessFrame(), pause: { _ in })
-        let context = [aboutTheApp(), tag(VidaBayProtocol.applicationID, historicalBytes: Data([0x80, 0x31]))]
-        return IdentifyReport(text: FrameProbe.report(steps, context: context))
+        let tag = tag(VidaBayProtocol.applicationID, historicalBytes: Data([0x80, 0x31]))
+        return DiagnosticReport(title: title, text: FrameProbe.report(steps, context: [DiagnosticReport.aboutTheApp(), tag]))
     }
 
     private struct MockHeaderlessFrame: FrameLink {
@@ -33,57 +36,10 @@ enum IdentifyFrame {
     }
     #endif
 
-    @MainActor private static func aboutTheApp() -> String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "App \(version) (\(build)), iOS \(UIDevice.current.systemVersion)"
-    }
-
     /// The AID and the ATS historical bytes, which name the chip's maker and
     /// model, not the one chip.
     private static func tag(_ application: String?, historicalBytes: Data?) -> String {
         let historical = historicalBytes.map { FrameProbe.hex(Array($0)) } ?? "none"
         return "Core NFC: ISO 7816 tag, selected AID \(application ?? "none"), historical bytes \(historical)"
-    }
-}
-
-struct IdentifyReport: Identifiable {
-    let id = UUID()
-    let text: String
-}
-
-struct IdentifyReportView: View {
-    let report: IdentifyReport
-    @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(report.text)
-                    .font(.system(.footnote, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-            }
-            .navigationTitle("Identify frame")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                        UIPasteboard.general.string = report.text
-                        copied = true
-                    }
-                }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    ShareLink(item: report.text)
-                }
-            }
-        }
     }
 }

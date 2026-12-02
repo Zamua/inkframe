@@ -5,13 +5,17 @@ import Foundation
 /// (docs/protocol.md).
 ///
 /// 1. The lock ID read, which the protocol expects before every operation.
-/// 2. The "refresh screen" operation frame and the write start. The start's
-///    reply must ask for packet 1.
-/// 3. The packets in order. Each reply must ask for the next packet; the frame
-///    may ask for the same one again, at most twice in a row. Anything else,
-///    or a lost link, stops the write with no refresh. Firmware that takes it
-///    gets a trailing packet of zeros, and firmware that repeats the middle of
-///    the picture gets it repeated (`VidaBayInfo`).
+/// 2. The "refresh screen" operation frame and the write start, whose reply
+///    names the first packet the frame wants.
+/// 3. The packets the frame asks for: each reply names the next one, again or
+///    out of order as the frame likes, until it names one past the last. Its
+///    status is not judged. A command the frame leaves unanswered (it stayed
+///    connected, but did not answer in time) is sent again, and its reply
+///    decides what comes next: a frame that took the packet asks for the one
+///    after it. A lost link, a reply with no packet number, or more packets
+///    than `maxSendingsPerPacket` times the picture's stops the write with no
+///    refresh. Firmware that takes it then gets a trailing packet of zeros
+///    (`VidaBayInfo`).
 /// 4. After the last packet, the refresh, sent again every 150 ms until the
 ///    frame reports it done (`09 03`). A frame that stays connected but does
 ///    not answer in time is asked again, as long as the deadline allows.
@@ -19,7 +23,13 @@ import Foundation
 /// The screen cannot change before the refresh. No key, lock ID or setting is
 /// ever written.
 public struct VidaBayDriver: FrameDriver {
-    public static let maxResendsInARow = 2
+    /// A backstop on a frame that keeps asking for packets again: at most
+    /// this many sendings per packet of the picture, all told.
+    public static let maxSendingsPerPacket = 3
+    /// Sendings of one write command, the first included, while the frame
+    /// leaves it unanswered.
+    public static let triesWhenUnanswered = 3
+    public static let pauseBeforeSendingAgain: Duration = .milliseconds(150)
     public static let pauseBeforeRefresh: Duration = .milliseconds(100)
     public static let refreshPollInterval: Duration = .milliseconds(150)
     /// A backstop on quick polls; the deadline is what ends a slow refresh.
@@ -43,8 +53,8 @@ public struct VidaBayDriver: FrameDriver {
         do throws(Interrupted) {
             guard case let .reply(lockID) = await link.answer(to: VidaBayProtocol.lockIDRead(session: info.session)),
                   VidaBayReply(lockID).carriesSuccess else { throw Interrupted() }
-            let image = info.repeatsTheMiddle ? VidaBayProtocol.repeatingTheMiddle(screen.packed) : screen.packed
-            try await transfer(VidaBayProtocol.chunks(image), info: info, link: link, onStep: onStep)
+            try await transfer(VidaBayProtocol.chunks(screen.packed), info: info, link: link, onStep: onStep,
+                               pause: pause)
             await pause(Self.pauseBeforeRefresh)
             await onStep(.refreshing)
             return await refresh(session: info.session, link: link, deadline: deadline, pause: pause)
@@ -56,40 +66,50 @@ public struct VidaBayDriver: FrameDriver {
     /// Stops a write before the refresh.
     private struct Interrupted: Error {}
 
-    /// Past the opener, anything but an acknowledged reply stops the write.
-    private func writeReply(_ command: [UInt8], _ link: some FrameLink) async throws(Interrupted) -> VidaBayReply {
-        guard case let .reply(response) = await link.answer(to: command), response.status.isSuccess else {
-            throw Interrupted()
-        }
+    /// The reply to a write command, sent again while the frame leaves it
+    /// unanswered. Anything but a reply stops the write.
+    private func writeReply(_ command: [UInt8], _ link: some FrameLink,
+                            pause: @Sendable (Duration) async -> Void) async throws(Interrupted) -> APDUResponse {
+        let answer = await link.answer(to: command, tries: Self.triesWhenUnanswered,
+                                       pausing: Self.pauseBeforeSendingAgain, pause: pause)
+        guard case let .reply(response) = answer else { throw Interrupted() }
+        return response
+    }
+
+    /// Before the packets, only an acknowledged reply lets the write go on.
+    private func acknowledgedReply(_ command: [UInt8], _ link: some FrameLink,
+                                   pause: @Sendable (Duration) async -> Void) async throws(Interrupted)
+        -> VidaBayReply {
+        let response = try await writeReply(command, link, pause: pause)
         let reply = VidaBayReply(response)
-        guard reply.acknowledged else { throw Interrupted() }
+        guard response.status.isSuccess, reply.acknowledged else { throw Interrupted() }
         return reply
     }
 
     private func transfer(_ chunks: [[UInt8]], info: VidaBayInfo, link: some FrameLink,
-                          onStep: @Sendable (WriteStep) async -> Void) async throws(Interrupted) {
+                          onStep: @Sendable (WriteStep) async -> Void,
+                          pause: @Sendable (Duration) async -> Void) async throws(Interrupted) {
         let session = info.session
         // The operation frame's own status is not judged: only its 90 00.
-        _ = try await writeReply(VidaBayProtocol.refreshScreenOperation(session: session), link)
+        _ = try await acknowledgedReply(VidaBayProtocol.refreshScreenOperation(session: session), link, pause: pause)
         let count = chunks.count
-        let start = try await writeReply(VidaBayProtocol.writeStart(packets: count, session: session), link)
-        guard start.status == 0x00, start.nextIndex == 1 else { throw Interrupted() }
+        let start = try await acknowledgedReply(VidaBayProtocol.writeStart(packets: count, session: session), link,
+                                                pause: pause)
+        guard start.status == 0x00, var index = start.nextIndex, (1...count).contains(index) else {
+            throw Interrupted()
+        }
 
-        var index = 1
-        var resendsInARow = 0
+        var sendings = 0
+        // The frame asks for the packets it wants; one past the last means done.
         while index <= count {
+            sendings += 1
+            guard sendings <= Self.maxSendingsPerPacket * count else { throw Interrupted() }
             await onStep(.sending(index, of: count))
-            let reply = try await writeReply(VidaBayProtocol.imagePacket(index: index, chunk: chunks[index - 1]), link)
-            guard let next = reply.nextIndex else { throw Interrupted() }
-            // After the last packet the frame may ask for any packet past the end.
-            if index == count ? next > count : next == index + 1 {
-                index += 1
-                resendsInARow = 0
-            } else if next == index, resendsInARow < Self.maxResendsInARow {
-                resendsInARow += 1
-            } else {
+            let packet = VidaBayProtocol.imagePacket(index: index, chunk: chunks[index - 1])
+            guard let next = VidaBayReply(try await writeReply(packet, link, pause: pause)).nextIndex, next >= 1 else {
                 throw Interrupted()
             }
+            index = next
         }
         // Its reply is not judged; only a lost link stops the write.
         if info.takesATrailingPacket, case .lost = await link.answer(to: VidaBayProtocol.trailingPacket(after: count)) {

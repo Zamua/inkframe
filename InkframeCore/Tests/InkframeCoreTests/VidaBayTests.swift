@@ -83,25 +83,20 @@ import Testing
     }
 
     @Test(arguments: [
-        ("SN3G-31-V103", 103, false, false),
-        ("SN3G-31-V500", 500, false, false),
-        ("SN3G-31-V501", 501, true, false),
-        ("SN3G-31-v 612", 612, true, false),
-        ("SN3G-31-V601\u{0}?", 601, true, false),
-        ("SN60-1-V103", 103, false, false),
-        ("SN60-1-V104", 104, false, true),
-        ("SN3H-W-V104", 104, false, true),
-        ("SN3H-V104", 104, false, false),
-        ("SN60-1-V9999", 9999, true, true),
-        ("SN3G-31-Vxyz", nil, false, false),
-        ("", nil, false, false),
-    ] as [(String, Int?, Bool, Bool)])
-    func theFirmwareVersionDecidesTheWritesExtras(firmware: String, version: Int?, trailing: Bool, middle: Bool)
-        throws {
+        ("SN3G-31-V103", 103, false),
+        ("SN3H-G-31-V100", 100, false),
+        ("SN3G-31-V500", 500, false),
+        ("SN3G-31-V501", 501, true),
+        ("SN3G-31-v 612", 612, true),
+        ("SN3G-31-V601\u{0}?", 601, true),
+        ("SN60-1-V9999", 9999, true),
+        ("SN3G-31-Vxyz", nil, false),
+        ("", nil, false),
+    ] as [(String, Int?, Bool)])
+    func theFirmwareVersionDecidesTheTrailingPacket(firmware: String, version: Int?, trailing: Bool) throws {
         let info = try #require(VidaBayInfo(VidaBayReply(try infoReply(firmware: firmware).get())))
         #expect(info.version == version)
         #expect(info.takesATrailingPacket == trailing)
-        #expect(info.repeatsTheMiddle == middle)
     }
 
     @Test func theTrailingPacketIsTheNextNumberAndZeros() {
@@ -109,16 +104,6 @@ import Testing
             == [0x00, 0x4A, 0x00, 0x00, 0xBC, 0x00, 0x4A, 0x09, 0x02, 0x00, 0xE0] + zeros(182))
     }
 
-    @Test func theRepeatedMiddleIsTheTwelveThousandBytesAroundIt() {
-        let image = (0..<40_000).map { UInt8(truncatingIfNeeded: $0 / 97) }
-        let repeated = VidaBayProtocol.repeatingTheMiddle(image)
-        #expect(repeated.count == 52_000)
-        #expect(Array(repeated[..<20_000]) == Array(image[..<20_000]))
-        #expect(Array(repeated[20_000..<32_000]) == Array(image[14_000..<26_000]))
-        #expect(Array(repeated[32_000...]) == Array(image[20_000...]))
-        let small = [UInt8](repeating: 7, count: 12_000)
-        #expect(VidaBayProtocol.repeatingTheMiddle(small) == small)
-    }
 }
 
 @Suite struct VidaBayScreenTests {

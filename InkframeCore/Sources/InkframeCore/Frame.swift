@@ -75,6 +75,7 @@ public enum FrameSend {
         do {
             identity = try await FrameDetector.identify(link, pause: pause)
         } catch {
+            // Nothing was written, and another try may well reach it.
             return .interrupted
         }
         guard let driver = drivers.first(where: { $0.canWrite(identity) }) else { return .unsupported(identity) }
@@ -86,19 +87,30 @@ public enum FrameSend {
 /// quiet pause, VidaBay's status query and, for a chip that takes APDUs, its
 /// info read. Every driver starts from what it learns, so a frame never gets
 /// commands meant for another kind.
+///
+/// A read the frame leaves unanswered (it stayed connected, but did not
+/// answer in time) is sent again: a frame still powering up, or held at the
+/// edge of the field, can miss one. Only a frame that answers, and not as a
+/// Snap does, is identified as something else.
 public enum FrameDetector {
-    /// After connecting, before the first command.
-    public static let quietBeforeFirstCommand: Duration = .milliseconds(100)
+    /// After connecting, before the first command: time for the frame, which
+    /// runs on the phone's field, to charge. VidaBay's own app waits as long.
+    public static let quietBeforeFirstCommand: Duration = .milliseconds(600)
+    /// Sendings of one read, the first included, while the frame stays silent.
+    public static let triesPerRead = 3
+    /// Between two sendings of a read the frame left unanswered.
+    public static let pauseBeforeAskingAgain: Duration = .milliseconds(150)
 
-    /// The link was lost during identification.
-    public struct LinkLost: Error {}
+    /// The frame was not reached well enough to tell what it is: the link was
+    /// lost, or a read went unanswered every time it was sent.
+    public struct NoAnswer: Error {}
 
     public static func identify(_ link: some FrameLink, pause: @Sendable (Duration) async -> Void)
-        async throws(LinkLost) -> FrameIdentity {
+        async throws(NoAnswer) -> FrameIdentity {
         await pause(quietBeforeFirstCommand)
-        let status = try await accepted(VidaBayProtocol.statusQuery, link)
+        let status = try await accepted(VidaBayProtocol.statusQuery, link, pause: pause)
         guard let status, takesTheInfoRead(status) else { return identity(status: status, info: nil) }
-        return identity(status: status, info: try await accepted(VidaBayProtocol.infoRead, link))
+        return identity(status: status, info: try await accepted(VidaBayProtocol.infoRead, link, pause: pause))
     }
 
     /// Whether a status reply names a chip that takes APDUs: one with chip
@@ -115,11 +127,12 @@ public enum FrameDetector {
         return .vidaBay(info)
     }
 
-    /// A reply carrying `90 00`; nil for silence or a refusal.
-    private static func accepted(_ command: [UInt8], _ link: some FrameLink) async throws(LinkLost) -> VidaBayReply? {
-        switch await link.answer(to: command) {
-        case .lost: throw LinkLost()
-        case .silent, .unsendable: return nil
+    /// A reply carrying `90 00`; nil for a refusal.
+    private static func accepted(_ command: [UInt8], _ link: some FrameLink,
+                                 pause: @Sendable (Duration) async -> Void) async throws(NoAnswer) -> VidaBayReply? {
+        switch await link.answer(to: command, tries: triesPerRead, pausing: pauseBeforeAskingAgain, pause: pause) {
+        case .lost, .silent: throw NoAnswer()
+        case .unsendable: return nil
         case let .reply(response):
             let reply = VidaBayReply(response)
             return reply.carriesSuccess ? reply : nil
