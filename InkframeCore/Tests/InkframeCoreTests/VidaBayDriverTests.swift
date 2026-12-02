@@ -202,14 +202,14 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
     }
 
     @Test(arguments: [VidaBayProtocol.statusQuery, VidaBayProtocol.infoRead])
-    func aReadLeftUnansweredTwiceIsSentAgainAndTheWriteGoesOn(read: [UInt8]) async {
+    func aReadLeftUnansweredIsSentAgainAfterAGrowingQuietAndTheWriteGoesOn(read: [UInt8]) async {
         let frame = ModelFrame()
-        frame.silentFor[read] = FrameDetector.triesPerRead - 1
+        frame.silentFor[read] = Unanswered.sendings - 1
         let (outcome, log) = await write(frame)
         #expect(outcome == .shown)
-        #expect(frame.sent.filter { $0 == read }.count == FrameDetector.triesPerRead)
-        // The quiet pause, two pauses before asking again, then the write's own.
-        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(150), .milliseconds(150),
+        #expect(frame.sent.filter { $0 == read }.count == Unanswered.sendings)
+        // The quiet pause, a longer quiet before each new sending, then the write's own.
+        #expect(log.pauses.map(\.0) == [.milliseconds(600), .milliseconds(500), .seconds(1), .milliseconds(1500),
                                          .milliseconds(100), .milliseconds(150), .milliseconds(150)])
     }
 
@@ -219,7 +219,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         frame.silentFor[read] = .max
         #expect(await write(frame).0 == .interrupted)
         #expect(frame.sent.last == read)
-        #expect(frame.sent.filter { $0 == read }.count == FrameDetector.triesPerRead)
+        #expect(frame.sent.filter { $0 == read }.count == Unanswered.sendings)
         #expect(frame.sent.allSatisfy(opener.contains))
     }
 
@@ -241,7 +241,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(Array(frame.sent.prefix(3 + silences)) == opener + Array(repeating: read, count: silences + 1))
         // After the quiet before the first command, a longer quiet before each new sending.
         let quiet = log.pauses.dropFirst().prefix(silences)
-        #expect(quiet.map(\.0) == Array(VidaBayDriver.quietBeforeSendingAgain.prefix(silences)))
+        #expect(quiet.map(\.0) == Array(Unanswered.quietBeforeSendingAgain.prefix(silences)))
         #expect(quiet.map(\.sentBefore) == (1...silences).map { opener.count + $0 })
     }
 
@@ -250,8 +250,8 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let read = VidaBayProtocol.lockIDRead(session: session)
         frame.lockID = silent
         #expect(await write(frame).0 == .shown)
-        #expect(frame.sent.filter { $0 == read }.count == VidaBayDriver.triesWhenUnanswered)
-        #expect(frame.sent.prefix(opener.count + VidaBayDriver.triesWhenUnanswered + 2)
+        #expect(frame.sent.filter { $0 == read }.count == Unanswered.sendings)
+        #expect(frame.sent.prefix(opener.count + Unanswered.sendings + 2)
             .suffix(2) == [VidaBayProtocol.refreshScreenOperation(session: session), writeStart])
         #expect(frame.packetIndices == Array(1...223))
     }
@@ -335,7 +335,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
 
     @Test func aPacketLeftUnansweredIsSentAgainAndTheFramesReplyDecidesWhatFollows() async {
         let frame = ModelFrame()
-        let last = VidaBayDriver.triesWhenUnanswered
+        let last = Unanswered.sendings
         frame.packet = { index, attempt in
             index == 100 && attempt < last ? silent : asks([0x09, 0x02], for: index + 1)
         }
@@ -355,7 +355,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let (outcome, log) = await write(frame)
         #expect(outcome == .interrupted)
         #expect(frame.packetIndices == Array(1...99)
-            + Array(repeating: 100, count: VidaBayDriver.triesWhenUnanswered))
+            + Array(repeating: 100, count: Unanswered.sendings))
         #expect(frame.refreshCount == 0)
         #expect(!log.steps.contains(.refreshing))
     }

@@ -82,15 +82,26 @@ extension FrameLink {
     }
 
     /// Sends `command`, and while the frame leaves it unanswered sends it
-    /// again after each of `quiet` in turn: one sending more than there are
-    /// pauses. Silent only when every sending was.
-    func answer(to command: [UInt8], againAfter quiet: [Duration],
-                pause: @Sendable (Duration) async -> Void) async -> LinkAnswer {
+    /// again after each of `Unanswered.quietBeforeSendingAgain` in turn.
+    /// Silent only when every sending was.
+    func answerSendingAgain(to command: [UInt8], pause: @Sendable (Duration) async -> Void) async -> LinkAnswer {
         var answer = await answer(to: command)
-        for wait in quiet where answer == .silent {
+        for wait in Unanswered.quietBeforeSendingAgain where answer == .silent {
             await pause(wait)
             answer = await self.answer(to: command)
         }
         return answer
     }
+}
+
+/// A command the frame left unanswered (it stayed connected, but did not
+/// answer within Core NFC's wait of about 1.3 s) is sent again after a quiet
+/// that grows each time. A frame still charging, held at the edge of the
+/// field, or that lost it for a moment as the phone slipped, gets time to
+/// come back, and is not asked again while it is still busy. A command gets
+/// about 8 s in all.
+public enum Unanswered {
+    public static let quietBeforeSendingAgain: [Duration] = [.milliseconds(500), .seconds(1), .milliseconds(1500)]
+    /// Sendings of one command, the first included.
+    public static var sendings: Int { quietBeforeSendingAgain.count + 1 }
 }

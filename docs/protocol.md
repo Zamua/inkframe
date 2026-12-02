@@ -80,10 +80,10 @@ runs on the phone's field and needs a moment to charge):
    Inkframe does not keep it.
 
 A lost link here means the phone moved. A status or info read left
-unanswered is sent again 150 ms later, up to 3 sendings in all; one still
-unanswered, like a lost link, ends the attempt as interrupted, to try again.
-The lock ID read is sent again like the write's commands (below), and one
-still unanswered does not end it: some frames take longer over it than Core
+unanswered is sent again like every command (below); one still unanswered,
+like a lost link, ends the attempt as interrupted, to try again. The lock
+ID read is sent again the same way, and one still unanswered does not end
+it: some frames take longer over it than Core
 NFC waits (VidaBay's Android app allows 3 s, and Core NFC's reply timeout
 cannot be set), so the operation frame goes next and its acknowledgement
 decides. A reply without `90 00` means a frame that does not speak this
@@ -134,10 +134,11 @@ over plain NFC-A, not these.)
    is drawn. A reply too short to read, or none at all while the frame is
    busy redrawing, keeps the polls going.
 
-A command of steps 4 to 6 left unanswered is sent again after a quiet
-that grows each time (0.5 s, 1 s, then 1.5 s), up to 4 sendings and about
-8 s in all: a frame that lost the field for a moment, as the phone slipped,
-gets time to come back before it is asked again. The frame's reply decides
+Any command left unanswered, from the status query to the last packet,
+is sent again after a quiet that grows each time (0.5 s, 1 s, then 1.5 s),
+up to 4 sendings and about 8 s in all: a frame still charging, held at the
+edge of the field, or that lost it for a moment as the phone slipped, gets
+time to come back before it is asked again. The frame's reply decides
 what follows: a frame that took a packet but answered too late asks for the
 next one. A lost link, a command unanswered 4 times, a refused operation frame or write start, a
 packet reply with no packet number (or packet 0), or more than 3 sendings

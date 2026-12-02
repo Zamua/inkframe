@@ -28,14 +28,6 @@ public struct VidaBayDriver: FrameDriver {
     /// A backstop on a frame that keeps asking for packets again: at most
     /// this many sendings per packet of the picture, all told.
     public static let maxSendingsPerPacket = 3
-    /// The quiet before each new sending of a command after the opener that
-    /// the frame left unanswered, longer each time. A frame that lost the
-    /// field for a moment (the phone slipped) gets time to come back, and is
-    /// not asked again while it is still busy. With Core NFC's own wait of
-    /// about 1.3 s per sending, a command gets about 8 s in all.
-    public static let quietBeforeSendingAgain: [Duration] = [.milliseconds(500), .seconds(1), .milliseconds(1500)]
-    /// Sendings of one command after the opener, the first included.
-    public static var triesWhenUnanswered: Int { quietBeforeSendingAgain.count + 1 }
     public static let pauseBeforeRefresh: Duration = .milliseconds(100)
     public static let refreshPollInterval: Duration = .milliseconds(150)
     /// A backstop on quick polls; the deadline is what ends a slow refresh.
@@ -77,8 +69,7 @@ public struct VidaBayDriver: FrameDriver {
     /// refusal or a lost link stops the write.
     private func readLockID(session: [UInt8], link: some FrameLink,
                             pause: @Sendable (Duration) async -> Void) async throws(Interrupted) {
-        switch await link.answer(to: VidaBayProtocol.lockIDRead(session: session),
-                                 againAfter: Self.quietBeforeSendingAgain, pause: pause) {
+        switch await link.answerSendingAgain(to: VidaBayProtocol.lockIDRead(session: session), pause: pause) {
         case .silent: return
         case let .reply(response) where VidaBayReply(response).carriesSuccess: return
         case .reply, .lost, .unsendable: throw Interrupted()
@@ -89,7 +80,7 @@ public struct VidaBayDriver: FrameDriver {
     /// unanswered. Anything but a reply stops the write.
     private func writeReply(_ command: [UInt8], _ link: some FrameLink,
                             pause: @Sendable (Duration) async -> Void) async throws(Interrupted) -> APDUResponse {
-        let answer = await link.answer(to: command, againAfter: Self.quietBeforeSendingAgain, pause: pause)
+        let answer = await link.answerSendingAgain(to: command, pause: pause)
         guard case let .reply(response) = answer else { throw Interrupted() }
         return response
     }

@@ -88,18 +88,14 @@ public enum FrameSend {
 /// info read. Every driver starts from what it learns, so a frame never gets
 /// commands meant for another kind.
 ///
-/// A read the frame leaves unanswered (it stayed connected, but did not
-/// answer in time) is sent again: a frame still powering up, or held at the
-/// edge of the field, can miss one. Only a frame that answers, and not as a
-/// Snap does, is identified as something else.
+/// A read the frame leaves unanswered is sent again (see `Unanswered`): a
+/// frame still powering up, or held at the edge of the field, can miss one.
+/// Only a frame that answers, and not as a Snap does, is identified as
+/// something else.
 public enum FrameDetector {
     /// After connecting, before the first command: time for the frame, which
     /// runs on the phone's field, to charge. VidaBay's own app waits as long.
     public static let quietBeforeFirstCommand: Duration = .milliseconds(600)
-    /// Sendings of one read, the first included, while the frame stays silent.
-    public static let triesPerRead = 3
-    /// Between two sendings of a read the frame left unanswered.
-    public static let pauseBeforeAskingAgain: Duration = .milliseconds(150)
 
     /// The frame was not reached well enough to tell what it is: the link was
     /// lost, or a read went unanswered every time it was sent.
@@ -130,8 +126,7 @@ public enum FrameDetector {
     /// A reply carrying `90 00`; nil for a refusal.
     private static func accepted(_ command: [UInt8], _ link: some FrameLink,
                                  pause: @Sendable (Duration) async -> Void) async throws(NoAnswer) -> VidaBayReply? {
-        let quiet = Array(repeating: pauseBeforeAskingAgain, count: triesPerRead - 1)
-        switch await link.answer(to: command, againAfter: quiet, pause: pause) {
+        switch await link.answerSendingAgain(to: command, pause: pause) {
         case .lost, .silent: throw NoAnswer()
         case .unsendable: return nil
         case let .reply(response):
