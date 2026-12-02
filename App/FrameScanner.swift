@@ -1,0 +1,111 @@
+@preconcurrency import CoreNFC
+import Foundation
+import InkframeCore
+
+/// What to do with a connected frame: `application` is the AID Core NFC
+/// selected, and `say` replaces the scan sheet's message.
+typealias FrameOperation = @Sendable (_ application: String?, CoreNFCLink,
+                                      _ say: @escaping @Sendable (String) -> Void) async -> WriteOutcome
+
+/// Core NFC side of the app: finds one ISO 7816 tag, connects, runs one
+/// operation on it and ends the session. All session state lives on `queue`,
+/// which is also the session's delegate queue.
+final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Sendable {
+    private let queue = DispatchQueue(label: "inkframe.nfc")
+    private var session: NFCTagReaderSession?
+    private var operation: FrameOperation?
+    private var continuation: CheckedContinuation<WriteOutcome?, Never>?
+
+    /// Whether this device can read NFC tags at all.
+    static var isAvailable: Bool { NFCTagReaderSession.readingAvailable }
+
+    /// Shows the system scan sheet, runs `operation` on the first frame found
+    /// and returns what it came to. Nil when no frame was reached: the person
+    /// cancelled, the scan timed out, or the tag was not a frame.
+    func run(_ operation: @escaping FrameOperation) async -> WriteOutcome? {
+        guard NFCTagReaderSession.readingAvailable else { return nil }
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                guard self.continuation == nil,
+                      let session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self, queue: self.queue)
+                else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                self.operation = operation
+                self.continuation = continuation
+                self.session = session
+                session.alertMessage = "Frame behind the phone, tilted, its bottom-left corner at the top left. Keep still."
+                session.begin()
+            }
+        }
+    }
+
+    /// Delivers the outcome once; later calls (the invalidation that follows
+    /// our own `invalidate()`) are ignored. Runs on `queue`.
+    private func finish(_ outcome: WriteOutcome?) {
+        session = nil
+        operation = nil
+        continuation?.resume(returning: outcome)
+        continuation = nil
+    }
+
+    func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {}
+
+    func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: any Error) {
+        finish(nil)
+    }
+
+    func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
+        guard tags.count == 1, let found = tags.first else {
+            session.alertMessage = "More than one tag in range. Use one frame at a time."
+            session.restartPolling()
+            return
+        }
+        guard case let .iso7816(tag) = found else {
+            session.invalidate(errorMessage: "That tag is not a frame.")
+            finish(nil)
+            return
+        }
+        // Only Sendable values cross into the completion handler and the
+        // operation's task; the session is reached through `self` on `queue`.
+        let application = tag.initialSelectedAID
+        let link = CoreNFCLink(tag: tag)
+        guard let operation else { session.invalidate(); return }
+        session.connect(to: found) { error in
+            if error != nil {
+                self.session?.invalidate(errorMessage: "Lost the frame. Try again.")
+                self.finish(nil)
+                return
+            }
+            Task {
+                let outcome = await operation(application, link) { message in
+                    self.queue.async { self.session?.alertMessage = message }
+                }
+                self.queue.async {
+                    self.session?.invalidate()
+                    self.finish(outcome)
+                }
+            }
+        }
+    }
+}
+
+/// One connected tag as a `FrameLink`.
+struct CoreNFCLink: FrameLink, @unchecked Sendable {
+    let tag: NFCISO7816Tag
+
+    struct MalformedCommand: Error {}
+
+    /// Core NFC's "tag response error" (102): the frame stayed connected but
+    /// did not answer in time. Every other failure ends the link.
+    func transmit(_ command: [UInt8]) async throws -> APDUResponse {
+        guard let apdu = NFCISO7816APDU(data: Data(command)) else { throw MalformedCommand() }
+        do {
+            let (data, sw1, sw2) = try await tag.sendCommand(apdu: apdu)
+            return APDUResponse(data: data, sw1: sw1, sw2: sw2)
+        } catch let error as NFCReaderError where error.code == .readerTransceiveErrorTagResponseError {
+            throw NoResponse()
+        }
+    }
+}

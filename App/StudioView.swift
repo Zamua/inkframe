@@ -1,0 +1,181 @@
+import InkframeCore
+import PhotosUI
+import SwiftUI
+
+/// The app's one screen: the picture on an instant-photo card, framed by
+/// dragging and pinching, shown in the panel's colors, and sent from the
+/// glass bar at the bottom.
+struct StudioView: View {
+    @State private var studio = Studio()
+    @State private var scanner = FrameScanner()
+    @State private var pickerItem: PhotosPickerItem?
+    /// The send on screen, if any.
+    @State private var run: SendRun?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 28) {
+                Spacer()
+                PolaroidCard { picture }
+                    .rotationEffect(.degrees(-2))
+                    .padding(.horizontal, 40)
+                underCard
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+            .background(Paper())
+            .navigationTitle("Inkframe")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .onChange(of: pickerItem) {
+                guard let item = pickerItem else { return }
+                pickerItem = nil
+                Task { await studio.pick(item) }
+            }
+        }
+        .tint(inkRed)
+        .fullScreenCover(item: $run) { run in
+            SendStage(run: run) {
+                Task { await run.send(with: scanner) }
+            } close: {
+                self.run = nil
+            }
+        }
+        #if DEBUG
+        .task { showMockStage() }
+        #endif
+    }
+
+    // MARK: The card
+
+    @ViewBuilder private var picture: some View {
+        if let photo = studio.photo {
+            CropSurface(photo: photo, crop: Binding(get: { studio.crop }, set: { studio.adjust($0) }),
+                        onEnd: studio.finishAdjusting)
+                .overlay { developed }
+                .animation(studio.previewIsCurrent ? .easeIn(duration: 0.6) : .easeOut(duration: 0.15),
+                           value: studio.previewIsCurrent)
+                .animation(.easeInOut(duration: 0.3), value: studio.previewVersion)
+                .accessibilityElement()
+                .accessibilityLabel("Your picture, as the frame will show it")
+                .accessibilityHint("Drag to move it, pinch to zoom.")
+        } else {
+            // The label is built outside the main actor: read state first.
+            let loading = studio.loading
+            PhotosPicker(selection: $pickerItem, matching: .images) {
+                ZStack {
+                    Color(white: 0.92)
+                    if loading {
+                        ProgressView().controlSize(.large)
+                    } else {
+                        VStack(spacing: 10) {
+                            Image(systemName: "photo.badge.plus")
+                                .font(.system(size: 40, weight: .light))
+                            Text("Choose a photo")
+                                .font(.headline)
+                        }
+                        .foregroundStyle(inkRed)
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// The picture in the panel's colors over the photo, faded out while the
+    /// photo moves and back in, like an instant photo developing, once the
+    /// new render is in.
+    @ViewBuilder private var developed: some View {
+        ZStack {
+            if studio.previewIsCurrent, let preview = studio.preview {
+                ScreenImage(image: preview)
+                    .id(studio.previewVersion)
+                    .transition(.opacity)
+            }
+            if studio.loading { ProgressView().controlSize(.large) }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The look picker, then a hint, or Reset once the photo has been moved.
+    @ViewBuilder private var underCard: some View {
+        VStack(spacing: 12) {
+            if studio.photo != nil {
+                Picker("Look", selection: $studio.rendering) {
+                    Text("Dots").tag(Rendering.dithered)
+                    Text("Flat").tag(Rendering.posterized)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+            }
+            ZStack {
+                hint.opacity(studio.isCropped ? 0 : 1)
+                if studio.isCropped {
+                    Button("Reset", systemImage: "arrow.counterclockwise") { studio.resetCrop() }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .buttonStyle(.glass)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .frame(height: 36)
+            .animation(.spring(duration: 0.35, bounce: 0.4), value: studio.isCropped)
+        }
+    }
+
+    private var hint: some View {
+        Group {
+            if studio.loadFailed {
+                Text("That photo couldn't be opened. Try another one.")
+            } else if studio.photo == nil {
+                Text("Pick a photo to put on your frame")
+            } else {
+                Text("Drag and pinch the picture to frame it")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    // MARK: The bar
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            PhotosPicker(selection: $pickerItem, matching: .images) {
+                Label("Photos", systemImage: "photo.on.rectangle")
+            }
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+            Button(action: startSend) {
+                HStack(spacing: 6) {
+                    Image(systemName: "wave.3.right")
+                    Text("Send to frame")
+                }
+                .fontWeight(.semibold)
+                .padding(.horizontal, 6)
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(!studio.canSend)
+        }
+    }
+
+    private func startSend() {
+        guard studio.canSend, let screen = studio.screen, let preview = studio.preview else { return }
+        run = SendRun(screen: screen, preview: preview)
+    }
+
+    #if DEBUG
+    /// The send stage in the simulator, which has no NFC:
+    /// `-mockStage <phase>` (see `SendRun.mock`).
+    private func showMockStage() {
+        guard let stage = UserDefaults.standard.string(forKey: "mockStage") else { return }
+        Task {
+            while !studio.canSend { try? await Task.sleep(for: .milliseconds(100)) }
+            startSend()
+            run?.mock(stage, ending: UserDefaults.standard.string(forKey: "mockEnding"))
+        }
+    }
+    #endif
+}

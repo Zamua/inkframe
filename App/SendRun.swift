@@ -1,0 +1,165 @@
+import CoreGraphics
+import Foundation
+import InkframeCore
+import Observation
+
+/// One trip of the picture to a frame, as the send stage shows it: lining
+/// up, waiting for the frame, the packets, the redraw, and how it ended.
+@MainActor @Observable
+final class SendRun: Identifiable {
+    enum Phase: Equatable {
+        case align
+        case waiting
+        case sending(sent: Int, of: Int)
+        case drawing(since: Date)
+        case finished(Ending)
+    }
+
+    enum Ending: Equatable {
+        case shown
+        /// Every packet went in and the redraw was asked for, but the frame
+        /// never said it was done: only the person holding it can tell.
+        case ask
+        case interrupted
+        case unsupported(screen: String?)
+        case noNFC
+
+        init(_ outcome: WriteOutcome) {
+            switch outcome {
+            case .shown: self = .shown
+            case .unconfirmed: self = .ask
+            case .interrupted: self = .interrupted
+            case let .unsupported(screen): self = .unsupported(screen: screen)
+            }
+        }
+    }
+
+    /// What goes to the frame, and how it looks on screen.
+    let screen: VidaBayScreen
+    let preview: CGImage
+    private(set) var phase: Phase = .align
+    /// When each packet left, for the picture flowing into the frame.
+    private(set) var packetTimes: [Date] = []
+
+    init(screen: VidaBayScreen, preview: CGImage) {
+        self.screen = screen
+        self.preview = preview
+    }
+
+    /// Whether pixels may be in flight: while sending, and while the last
+    /// ones land.
+    var isMoving: Bool {
+        switch phase {
+        case .sending, .drawing: true
+        default: false
+        }
+    }
+
+    /// How much of the picture is on the frame, from 0 to 1.
+    var sent: Double {
+        switch phase {
+        case .align, .waiting: 0
+        case let .sending(sent, count): Double(sent) / Double(max(count, 1))
+        case .drawing, .finished: 1
+        }
+    }
+
+    func send(with scanner: FrameScanner) async {
+        guard FrameScanner.isAvailable else {
+            phase = .finished(.noNFC)
+            return
+        }
+        phase = .waiting
+        packetTimes = []
+        // The write never waits for the screen: its steps queue up here and
+        // are shown in order, all of them before the ending.
+        let (steps, feed) = AsyncStream.makeStream(of: WriteStep.self)
+        let shown = Task { for await step in steps { self.step(step) } }
+        let outcome = await scanner.run(Self.write(screen, steps: feed))
+        feed.finish()
+        await shown.value
+        // No frame reached: the person cancelled, or it timed out. Back to
+        // lining up.
+        guard let outcome else {
+            phase = .align
+            return
+        }
+        phase = .finished(Ending(outcome))
+    }
+
+    /// The answer to "Is your picture on the frame?".
+    func confirmShown() { phase = .finished(.shown) }
+
+    func lineUpAgain() { phase = .align }
+
+    private func step(_ step: WriteStep) {
+        switch step {
+        case let .sending(index, count):
+            // A packet the frame asked for again is not a new one.
+            if packetTimes.count < index { packetTimes.append(.now) }
+            phase = .sending(sent: index, of: count)
+        case .refreshing:
+            phase = .drawing(since: .now)
+        }
+    }
+
+    private static func write(_ screen: VidaBayScreen, steps: AsyncStream<WriteStep>.Continuation)
+        -> FrameOperation {
+        { application, link, say in
+            say("Sending your picture. Keep still...")
+            let outcome = await VidaBayWrite.run(screen, application: application, link: link) { step in
+                if let message = progress(step) { say(message) }
+                steps.yield(step)
+            }
+            say(outcome == .shown ? "Done." : "Finished.")
+            return outcome
+        }
+    }
+
+    /// The scan sheet's message: every tenth of the packets, then the redraw.
+    nonisolated private static func progress(_ step: WriteStep) -> String? {
+        switch step {
+        case let .sending(index, of: count):
+            let percent = index * 100 / count
+            return index == 1 || percent / 10 != (index - 1) * 100 / count / 10
+                ? "Sending... \(percent)%. Keep still." : nil
+        case .refreshing:
+            return "Drawing it on your frame. Keep still until it says Done."
+        }
+    }
+
+    #if DEBUG
+    /// The stage without a frame, for simulator screenshots:
+    /// `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|noNFC`,
+    /// or `-mockStage play` (and `-mockEnding ask`) to run a whole send.
+    func mock(_ stage: String, ending: String?) {
+        switch stage {
+        case "waiting": phase = .waiting
+        case "sending": phase = .sending(sent: 90, of: 223)
+        case "drawing": phase = .drawing(since: .now)
+        case "shown": phase = .finished(.shown)
+        case "ask": phase = .finished(.ask)
+        case "interrupted": phase = .finished(.interrupted)
+        case "unsupported": phase = .finished(.unsupported(screen: "240 x 416"))
+        case "noNFC": phase = .finished(.noNFC)
+        case "play": Task { await play(ending: ending == "ask" ? .ask : .shown) }
+        default: phase = .align
+        }
+    }
+
+    private func play(ending: Ending) async {
+        try? await Task.sleep(for: .seconds(2.5))
+        phase = .waiting
+        try? await Task.sleep(for: .seconds(1.5))
+        let count = 223
+        for index in 1...count {
+            step(.sending(index, of: count))
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        step(.refreshing)
+        try? await Task.sleep(for: .seconds(7))
+        phase = .finished(ending)
+    }
+    #endif
+}
