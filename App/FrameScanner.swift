@@ -4,8 +4,8 @@ import InkframeCore
 
 /// What to do with a connected frame: `application` is the AID Core NFC
 /// selected, and `say` replaces the scan sheet's message.
-typealias FrameOperation = @Sendable (_ application: String?, CoreNFCLink,
-                                      _ say: @escaping @Sendable (String) -> Void) async -> WriteOutcome
+typealias FrameOperation<Result: Sendable> = @Sendable (_ application: String?, CoreNFCLink,
+                                                        _ say: @escaping @Sendable (String) -> Void) async -> Result
 
 /// Core NFC side of the app: finds one ISO 7816 tag, connects, runs one
 /// operation on it and ends the session. All session state lives on `queue`,
@@ -13,8 +13,8 @@ typealias FrameOperation = @Sendable (_ application: String?, CoreNFCLink,
 final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "inkframe.nfc")
     private var session: NFCTagReaderSession?
-    private var operation: FrameOperation?
-    private var continuation: CheckedContinuation<WriteOutcome?, Never>?
+    private var operation: FrameOperation<any Sendable>?
+    private var continuation: CheckedContinuation<(any Sendable)?, Never>?
 
     /// Whether this device can read NFC tags at all.
     static var isAvailable: Bool { NFCTagReaderSession.readingAvailable }
@@ -22,9 +22,11 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
     /// Shows the system scan sheet, runs `operation` on the first frame found
     /// and returns what it came to. Nil when no frame was reached: the person
     /// cancelled, the scan timed out, or the tag was not a frame.
-    func run(_ operation: @escaping FrameOperation) async -> WriteOutcome? {
+    func run<Result: Sendable>(_ operation: @escaping FrameOperation<Result>,
+                               message: String = "Frame behind the phone, tilted, its bottom-left corner at the top left. Keep still.")
+        async -> Result? {
         guard NFCTagReaderSession.readingAvailable else { return nil }
-        return await withCheckedContinuation { continuation in
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<(any Sendable)?, Never>) in
             queue.async {
                 guard self.continuation == nil,
                       let session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self, queue: self.queue)
@@ -32,18 +34,19 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
                     continuation.resume(returning: nil)
                     return
                 }
-                self.operation = operation
+                self.operation = { application, link, say in await operation(application, link, say) }
                 self.continuation = continuation
                 self.session = session
-                session.alertMessage = "Frame behind the phone, tilted, its bottom-left corner at the top left. Keep still."
+                session.alertMessage = message
                 session.begin()
             }
         }
+        return result as? Result
     }
 
     /// Delivers the outcome once; later calls (the invalidation that follows
     /// our own `invalidate()`) are ignored. Runs on `queue`.
-    private func finish(_ outcome: WriteOutcome?) {
+    private func finish(_ outcome: (any Sendable)?) {
         session = nil
         operation = nil
         continuation?.resume(returning: outcome)
@@ -95,12 +98,10 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
 struct CoreNFCLink: FrameLink, @unchecked Sendable {
     let tag: NFCISO7816Tag
 
-    struct MalformedCommand: Error {}
-
     /// Core NFC's "tag response error" (102): the frame stayed connected but
     /// did not answer in time. Every other failure ends the link.
     func transmit(_ command: [UInt8]) async throws -> APDUResponse {
-        guard let apdu = NFCISO7816APDU(data: Data(command)) else { throw MalformedCommand() }
+        guard let apdu = NFCISO7816APDU(data: Data(command)) else { throw UnsendableCommand() }
         do {
             let (data, sw1, sw2) = try await tag.sendCommand(apdu: apdu)
             return APDUResponse(data: data, sw1: sw1, sw2: sw2)

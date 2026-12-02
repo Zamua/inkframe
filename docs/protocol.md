@@ -65,7 +65,7 @@ Every operation starts the same way, 100 ms after connecting:
 
 1. **Status query**: `00 00 00 00 01`, then zeros. Payload bytes 2-3 are the
    chip ID and byte 5 the cipher type. Chip `26 52` marks a variant that
-   drops the APDU header, which Core NFC cannot send, so Inkframe stops there.
+   drops the APDU header (see "The 26 52 variant"), so Inkframe stops there.
 2. **Info read**: `00 4A 01 00`, then zeros. Payload bytes 6-19 are the
    firmware name in ASCII, padded with spaces; bytes 21-22 and 23-24 the
    screen's width and height, big-endian. The reply's last 4 bytes are the
@@ -75,6 +75,17 @@ Every operation starts the same way, 100 ms after connecting:
 
 A lost link here means the phone moved. Silence, or a reply without `90 00`,
 means a frame that does not speak this protocol.
+
+### Identify, then drive
+
+The status query and the info read are reads, and they are the same for
+every frame, so they run once, before Inkframe picks how to write. What they
+find is the frame's identity: a frame that takes APDUs (with its firmware and
+screen), chip `26 52`, or unknown. Each way of writing (a driver) says which
+identities it can write to, and the first that can gets the frame. Today there
+is one driver, for frames that take APDUs and report a 400 x 400 screen; it
+starts at the lock ID read. A frame no driver takes is reported as
+unsupported, with what was found, and nothing is written.
 
 ### Firmware versions
 
@@ -145,6 +156,32 @@ the frame.
 - For `SN60` and `SN3H-W` firmware from version 104, the 40,000 bytes are sent
   as 52,000: the first half, then the 12,000 bytes centred on the middle (bytes
   14,000 to 25,999), then the second half. That is 289 packets.
+
+## The 26 52 variant
+
+A frame whose status reply names chip `26 52` takes the rest of the protocol
+without the APDU header: each command is the 32-byte frame alone, starting
+`00 4A`, and each reply still starts with `90 00`. Its write also differs:
+before the picture it takes a table that sets the panel's drive timing, sent
+in packets of its own, and its write start differs from the APDU variant's in
+one flag byte.
+
+A bare frame is not a well-formed APDU (its fifth byte is a zero followed by
+more bytes), so Core NFC's ISO 7816 interface refuses to send it. Whether
+these frames can be reached from an iPhone some other way is open. Inkframe
+has no driver for them and writes nothing to them.
+
+## Identify frame
+
+Long-pressing "Send to frame" offers "Identify frame", a read-only diagnostic.
+It sends the status query; a frame that takes APDUs then gets the info read,
+and chip `26 52` gets the info read in each form a phone can send (inside an
+APDU, as the bare frame, with its fifth byte made a length, and as its first
+five bytes alone). Last comes Fudan's `00 D1` device-info read. It shows the
+selected AID and the tag's historical bytes (which name the chip's maker and
+model, not the one chip), each command, the raw reply or what happened instead (no answer, refused by Core
+NFC, link lost), the chip and cipher, and what the frame was identified as,
+as text to copy or share. It writes nothing and sends nothing anywhere.
 
 ## What Inkframe never sends
 

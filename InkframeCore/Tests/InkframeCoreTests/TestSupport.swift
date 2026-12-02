@@ -16,6 +16,38 @@ enum Failure: Error {
     case lost
     /// The frame stays connected but does not answer in time.
     case silent
+    /// The phone cannot send the command (Core NFC refuses it as an APDU).
+    case unsendable
+}
+
+extension FrameAnswer {
+    /// Returns the reply, or throws what a link throws for this failure.
+    func response() throws -> APDUResponse {
+        switch self {
+        case let .success(response): return response
+        case .failure(.silent): throw NoResponse()
+        case .failure(.unsendable): throw UnsendableCommand()
+        case .failure(.lost): throw Failure.lost
+        }
+    }
+}
+
+/// A frame that answers each command from a script, and every other one with
+/// `6D 00`. Records what it was sent.
+final class ScriptedLink: FrameLink, @unchecked Sendable {
+    private let lock = NSLock()
+    private let script: [[UInt8]: FrameAnswer]
+    private(set) var sent: [[UInt8]] = []
+
+    init(_ script: [[UInt8]: FrameAnswer]) { self.script = script }
+
+    func transmit(_ command: [UInt8]) async throws -> APDUResponse {
+        let answer = lock.withLock { () -> FrameAnswer in
+            sent.append(command)
+            return script[command] ?? reply("", 0x6D, 0x00)
+        }
+        return try answer.response()
+    }
 }
 
 typealias FrameAnswer = Result<APDUResponse, Failure>

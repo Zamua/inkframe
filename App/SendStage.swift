@@ -290,11 +290,13 @@ struct SendStage: View {
             return nil
         case .interrupted:
             return "The phone and the frame lost touch, so the frame didn't change. Line it up again and keep still."
-        case .unsupported(screen: nil):
+        case .unsupported(.unknown):
             return "It didn't answer the way Snap frames do, so nothing was written."
-        case let .unsupported(screen?):
+        case .unsupported(.vidaBayHeaderless):
+            return "This Snap has a chip (26 52) that Inkframe can't write to yet. Nothing was written."
+        case let .unsupported(.vidaBay(info)):
             return "Inkframe draws \(VidaBayScreen.width) x \(VidaBayScreen.height) pictures, and this frame "
-                + "reports a \(screen) screen. Nothing was written."
+                + "reports a \(info.screen) screen. Nothing was written."
         case .noNFC:
             return "Sending a picture needs an iPhone with NFC."
         }

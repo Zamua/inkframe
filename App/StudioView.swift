@@ -11,6 +11,8 @@ struct StudioView: View {
     @State private var pickerItem: PhotosPickerItem?
     /// The send on screen, if any.
     @State private var run: SendRun?
+    /// The hidden diagnostic's report, once it has one.
+    @State private var identifyReport: IdentifyReport?
 
     var body: some View {
         NavigationStack {
@@ -41,6 +43,7 @@ struct StudioView: View {
                 self.run = nil
             }
         }
+        .sheet(item: $identifyReport) { IdentifyReportView(report: $0) }
         #if DEBUG
         .task { showMockStage() }
         #endif
@@ -148,13 +151,20 @@ struct StudioView: View {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-            Button(action: startSend) {
+            // A long press offers the hidden read-only diagnostic.
+            Menu {
+                Button("Identify frame", systemImage: "magnifyingglass") {
+                    Task { identifyReport = await IdentifyFrame.run(with: scanner) }
+                }
+            } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "wave.3.right")
                     Text("Send to frame")
                 }
                 .fontWeight(.semibold)
                 .padding(.horizontal, 6)
+            } primaryAction: {
+                startSend()
             }
             .buttonStyle(.glassProminent)
             .disabled(!studio.canSend)
@@ -168,14 +178,19 @@ struct StudioView: View {
 
     #if DEBUG
     /// The send stage in the simulator, which has no NFC:
-    /// `-mockStage <phase>` (see `SendRun.mock`).
+    /// `-mockStage <phase>` (see `SendRun.mock`), or `-mockIdentify YES` for
+    /// the diagnostic's report.
     private func showMockStage() {
+        if UserDefaults.standard.bool(forKey: "mockIdentify") {
+            Task { identifyReport = await IdentifyFrame.mock() }
+        }
         guard let stage = UserDefaults.standard.string(forKey: "mockStage") else { return }
         Task {
             while !studio.canSend { try? await Task.sleep(for: .milliseconds(100)) }
             startSend()
             run?.mock(stage, ending: UserDefaults.standard.string(forKey: "mockEnding"))
         }
+
     }
     #endif
 }

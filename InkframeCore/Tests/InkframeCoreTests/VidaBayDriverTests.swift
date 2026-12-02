@@ -42,11 +42,7 @@ private final class ModelFrame: FrameLink, @unchecked Sendable {
             default: return reply("", 0x6D, 0x00)
             }
         }
-        switch answer {
-        case let .success(response): return response
-        case .failure(.silent): throw NoResponse()
-        case .failure(.lost): throw Failure.lost
-        }
+        return try answer.response()
     }
 
     var packetIndices: [Int] {
@@ -70,9 +66,9 @@ private final class Log: @unchecked Sendable {
 }
 
 private func write(_ frame: ModelFrame, application: String? = VidaBayProtocol.applicationID,
-                   timeLimit: Duration = VidaBayWrite.timeLimit) async -> (WriteOutcome, Log) {
+                   timeLimit: Duration = FrameSend.timeLimit) async -> (WriteOutcome, Log) {
     let log = Log(frame)
-    let outcome = await VidaBayWrite.run(patterned, application: application, link: frame, timeLimit: timeLimit,
+    let outcome = await FrameSend.run(patterned, application: application, link: frame, timeLimit: timeLimit,
                                          onStep: log.step, pause: log.pause)
     return (outcome, log)
 }
@@ -85,7 +81,7 @@ private let beforeStart = opener + [VidaBayProtocol.lockIDRead(session: session)
                                     VidaBayProtocol.refreshScreenOperation(session: session)]
 private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: session)
 
-@Suite struct VidaBayWriteTests {
+@Suite struct VidaBayDriverTests {
     @Test func sendsThePictureInOrderAndPollsUntilTheFrameSaysItIsDrawn() async {
         let frame = ModelFrame()
         let (outcome, log) = await write(frame)
@@ -117,8 +113,12 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         frame.info = infoReply(size: size)
         let (outcome, _) = await write(frame)
         #expect(frame.sent == opener)
-        let screen = "\(Int(size[0]) << 8 | Int(size[1])) x \(Int(size[2]) << 8 | Int(size[3]))"
-        #expect(outcome == .unsupported(screen: screen))
+        guard case let .unsupported(.vidaBay(info)) = outcome else {
+            Issue.record("expected the frame's info back, got \(outcome)")
+            return
+        }
+        #expect(info.width == Int(size[0]) << 8 | Int(size[1]) && info.height == Int(size[2]) << 8 | Int(size[3]))
+        #expect(info.firmware == "SN3G-31-V103")
     }
 
     @Test func firmwareFrom501GetsATrailingPacketOfZerosBeforeTheRefresh() async throws {
@@ -172,14 +172,15 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let (outcome, log) = await write(frame, application: application)
         #expect(frame.sent.isEmpty)
         #expect(log.pauses.isEmpty)
-        #expect(outcome == .unsupported(screen: nil))
+        #expect(outcome == .unsupported(.unknown))
     }
 
     @Test(arguments: [
-        (silent, WriteOutcome.unsupported(screen: nil)),
-        (reply("", 0x6D, 0x00), .unsupported(screen: nil)),
-        (reply("50 20 90 00"), .unsupported(screen: nil)),
-        (reply("90 00 01 02 26 52 05 01"), .unsupported(screen: nil)),
+        (silent, WriteOutcome.unsupported(.unknown)),
+        (reply("", 0x6D, 0x00), .unsupported(.unknown)),
+        (reply("50 20 90 00"), .unsupported(.unknown)),
+        (reply("90 00 01 02 26 52 05 01"), .unsupported(.vidaBayHeaderless)),
+        (reply("90 00 01 02 26 52"), .unsupported(.vidaBayHeaderless)),
         (lost, .interrupted),
     ])
     func aStatusReplyThisBuildCannotUseStopsTheOpener(status: FrameAnswer, outcome: WriteOutcome) async {
@@ -196,9 +197,9 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
     }
 
     @Test(arguments: [
-        (silent, WriteOutcome.unsupported(screen: nil)),
-        (reply("", 0x6D, 0x00), .unsupported(screen: nil)),
-        (reply("50 20 90 00 01 00 03 00 53 4E"), .unsupported(screen: nil)),
+        (silent, WriteOutcome.unsupported(.unknown)),
+        (reply("", 0x6D, 0x00), .unsupported(.unknown)),
+        (reply("50 20 90 00 01 00 03 00 53 4E"), .unsupported(.unknown)),
         (lost, .interrupted),
     ])
     func anInfoReplyThisBuildCannotUseStopsTheOpener(info: FrameAnswer, outcome: WriteOutcome) async {
@@ -294,7 +295,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let frame = ModelFrame()
         frame.refresh = { poll in poll == 1 ? reply("50 20") : frameReply([0x05, 0x00]) }
         #expect(await write(frame).0 == .unconfirmed)
-        #expect(frame.refreshCount == VidaBayWrite.maxRefreshPolls)
+        #expect(frame.refreshCount == VidaBayDriver.maxRefreshPolls)
     }
 
     @Test func aLinkLostWhilePollingIsUnconfirmed() async {
