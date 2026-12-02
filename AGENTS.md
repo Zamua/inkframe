@@ -57,6 +57,9 @@ the app does not use.
   Dots/Flat, glass bottom bar), `Studio` its model (photo, crop, render off
   the main thread), `PhotoStore` keeps the last photo and crop (Application
   Support, no backup), `PhotoRenderer` decodes, crops and makes the preview.
+  `Accent` is the one accent, warm ink (dark brown by day, off-white at
+  night): Send's fill, the stage's main buttons and lines; everything else
+  is neutral glass or secondary gray, so the photo is the only color.
   `SendStage` is the full-screen send (outline, pour, result in place),
   `SendRun` its model (phases and endings, fed the write's steps through an
   `AsyncStream` so the write never waits for the screen), `SheetHaptics`
@@ -145,5 +148,10 @@ the app does not use.
   diagnostics with or without a photo: with none, Send only looks off
   (gray label) and a tap does nothing. A toolbar `Menu` takes the glass
   style but not the prominent fill, so Send is red text on glass.
+- v1.5.5: the red accent is gone for warm ink (`Accent`). Send is a plain
+  `Button` again, a filled ink capsule (gray with no photo, where a tap does
+  nothing), and its long press is a `contextMenu` with a custom preview (the
+  bar would lift only the label off its glass). The gallery button is
+  neutral glass; the placeholder and spinners are secondary gray.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
