@@ -12,10 +12,10 @@ included or quoted. Byte values are facts of the wire protocol.
   yellow, red). The phone's NFC field powers it while it takes a picture and
   redraws.
 - An ISO 14443-4 (ISO-DEP) tag. Core NFC reports it as an ISO 7816 tag.
-- Inkframe has been tested on firmware `SN3G-31-V103`, which reports a
-  400 x 400 screen. It writes to any frame that answers the opener below and
-  reports a 400 x 400 screen, whatever its firmware, and writes nothing to a
-  screen of another size.
+- Inkframe has been tested on firmware `SN3G-31-V103` and `SN3H-G-31-V100`,
+  which both report a 400 x 400 screen. It writes to any frame that answers
+  the opener below and reports a 400 x 400 screen, whatever its firmware,
+  and writes nothing to a screen of another size.
 
 ## Reaching it from Core NFC
 
