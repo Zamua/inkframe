@@ -52,10 +52,21 @@ final class Studio {
     var isCropped: Bool { photo != nil && crop != PhotoCrop() }
 
     func pick(_ item: PhotosPickerItem) async {
+        await load { try? await item.loadTransferable(type: Data.self) }
+    }
+
+    /// A photo another app handed over (`InboxPhoto`).
+    func open(_ url: URL) async {
+        await load { await Task.detached(priority: .userInitiated) { InboxPhoto.take(url) }.value }
+    }
+
+    /// Decodes the new photo to upright pixels, which leaves its metadata
+    /// behind, and frames it whole.
+    private func load(_ bytes: () async -> Data?) async {
         loading = true
         loadFailed = false
         defer { loading = false }
-        guard let data = try? await item.loadTransferable(type: Data.self),
+        guard let data = await bytes(),
               let image = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.upright(data) }).value
         else {
             loadFailed = true

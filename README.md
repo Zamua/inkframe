@@ -16,6 +16,8 @@ e-ink frames.
   write to yet. Long-press "Send to frame" and choose "Identify frame" to see,
   read-only, what a frame answers, or "Last send details" to see how the last
   send went.
+- To send a photo from Photos (or an image from Files), tap Share, then
+  inkframe: the app opens with that photo on the card.
 - Not on the App Store. Build it yourself (below).
 
 ## Privacy
@@ -25,7 +27,9 @@ e-ink frames.
 - Your photos never leave the phone. They are cropped and converted on the
   device and go straight to the frame over NFC.
 - The app keeps the last photo and how you framed it in its own storage, left
-  out of backups, so it opens where you left it.
+  out of backups, so it opens where you left it. It keeps the pixels only:
+  location and camera details are dropped, and the copy iOS hands over when
+  you share a photo to the app is deleted as soon as it is read.
 
 ## Building
 

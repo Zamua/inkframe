@@ -38,6 +38,7 @@ struct StudioView: View {
                 Task { await studio.pick(item) }
             }
         }
+        .onOpenURL(perform: open)
         .tint(inkRed)
         .fullScreenCover(item: $run) { run in
             SendStage(run: run) {
@@ -180,6 +181,20 @@ struct StudioView: View {
     private func startSend() {
         guard studio.canSend, let screen = studio.screen, let preview = studio.preview else { return }
         run = SendRun(screen: screen, preview: preview)
+    }
+
+    /// Another app handed over a photo (Share → inkframe): it goes on the
+    /// card. A report, or a send stage left from before, closes first; a
+    /// stage with pixels in flight stays (the scan ends when the app leaves
+    /// the screen, so it is not expected).
+    private func open(_ url: URL) {
+        guard url.isFileURL else { return }
+        report = nil
+        if let run, !run.isMoving {
+            lastSend = run.details ?? lastSend
+            self.run = nil
+        }
+        Task { await studio.open(url) }
     }
 
     #if DEBUG
