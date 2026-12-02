@@ -20,25 +20,34 @@ VidaBay Snap NFC e-ink frames. Unofficial; see the README's disclaimer.
 
 See `docs/protocol.md`. Summary: an ISO-DEP tag, reached with Core NFC's
 `NFCTagReaderSession(.iso14443)` and the NDEF application ID `D2760000850101`
-in Info.plist. Every command is `00 4A 00 00`, a length and a body. A write
-opens with the status query, the info read (firmware, screen size, session
-value) and the lock ID read; writes to any firmware with a 400 x 400 screen
-(tested on `SN3G-31-V103`); then sends the operation frame, the write start,
+in Info.plist. Every command is `00 4A 00 00`, a length and a body. A send
+first identifies the frame (`FrameDetector`: status query, then the info read
+for firmware, screen size and session value), then hands it to the first
+`FrameDriver` that can write to it. The one driver, `VidaBayDriver`, writes to
+any firmware with a 400 x 400 screen (tested on `SN3G-31-V103`): the lock ID
+read, then the operation frame, the write start,
 223 packets of 2-bit pixels and the refresh, polled until the frame answers
 `09 03`. The firmware version only adds the official app's extras: a
 trailing zero packet from version 501, and the middle 12,000 bytes repeated
-for `SN60` / `SN3H-W` from 104 (both untried on a frame). Some frames also
-answer Fudan's `00 D1` / `F0` protocol, which the app does not use.
+for `SN60` / `SN3H-W` from 104 (both untried on a frame). Chip `26 52`
+drops the APDU header, which Core NFC refuses to send: it is identified
+(`vidaBayHeaderless`) but has no driver, and a driver for it needs the
+operator's go. Some frames also answer Fudan's `00 D1` / `F0` protocol, which
+the app does not use.
 
 ## Layout and commands
 
 - `InkframeCore/`: Swift package, the domain, with no Core NFC or UIKit.
-  `APDU.swift` (responses and the `FrameLink` a write talks through),
-  `VidaBay.swift` (command bytes, reply offsets, `VidaBayInfo`),
-  `VidaBayScreen.swift` (panel colors and packing), `VidaBayWrite.swift` (the
-  write, its `WriteStep`s and its `WriteOutcome`) and `Photo.swift`
+  `APDU.swift` (responses, the `FrameLink` a write talks through and its
+  `LinkAnswer`s), `Frame.swift` (`FrameIdentity`, `FrameDetector`, the
+  `FrameDriver` protocol, `FrameSend` that runs identify then a driver,
+  `WriteStep`, `WriteOutcome`), `VidaBay.swift` (command bytes, reply
+  offsets, `VidaBayInfo`), `VidaBayDriver.swift` (the APDU write),
+  `FrameProbe.swift` (the read-only identify probe and its text report),
+  `VidaBayScreen.swift` (panel colors and packing) and `Photo.swift`
   (`PhotoCrop`, the OKLab match and dither to the panel's colors). Tests use
-  a model frame (`VidaBayWriteTests`) and check command bytes and outcomes.
+  a model frame (`VidaBayDriverTests`) or a scripted link (`FrameTests`) and
+  check command bytes and outcomes.
   `swift test --package-path InkframeCore --scratch-path ~/build/inkframe/spm`.
 - `App/`: the SwiftUI app (a synchronized folder: any file here is in the
   target), iOS 26 for Liquid Glass. `StudioView` is the one screen (card,
@@ -50,10 +59,13 @@ answer Fudan's `00 D1` / `F0` protocol, which the app does not use.
   `AsyncStream` so the write never waits for the screen), and `Hold` the
   hold's real-size geometry (`SnapFrame` in millimetres). `FrameScanner` is
   the Core NFC adapter: it runs one `FrameOperation` per scan and returns its
-  `WriteOutcome`, or nil when no frame was reached. Debug builds take
-  `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|noNFC`,
+  result, or nil when no frame was reached. `IdentifyFrame` runs the probe
+  (long-press Send, "Identify frame") and shows the report to copy or share.
+  Debug builds take
+  `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
   or `-mockStage play` (with `-mockEnding ask`) for a whole send, to show the
-  stage in the simulator, which has no NFC.
+  stage in the simulator, which has no NFC; `-mockIdentify YES` shows the
+  identify report for a model `26 52` frame.
 - `Config/`: Info.plist (AID list, export compliance) and entitlements, kept
   out of `App/` so they are not copied as resources.
 - `Inkframe.xcodeproj`: hand-written, objectVersion 77. Simulator build:
@@ -75,5 +87,8 @@ answer Fudan's `00 D1` / `F0` protocol, which the app does not use.
   frame?" when the frame never confirmed, interrupted, unsupported (no
   answer to the opener, or the screen size the frame reported) or no NFC.
   No firmware gate since v1.3: only the screen size refuses a write.
+- v1.4: identify, then drive (`FrameDetector`, `FrameDriver`), the same bytes
+  on the wire for APDU frames; the hidden read-only "Identify frame" probe, to
+  learn what an older frame answers before any driver is built for it.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.

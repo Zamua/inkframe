@@ -170,15 +170,21 @@ public struct VidaBayInfo: Sendable, Equatable {
     /// The value every later command of the operation ends with.
     public var session: [UInt8]
 
+    public init(firmware: String, width: Int, height: Int, session: [UInt8]) {
+        self.firmware = firmware
+        self.width = width
+        self.height = height
+        self.session = session
+    }
+
     /// Nil when the reply is too short for any of them.
     public init?(_ reply: VidaBayReply) {
         guard let firmware = reply.payload(6, 14), let size = reply.payload(21, 4), let session = reply.session else {
             return nil
         }
-        self.firmware = String(decoding: firmware, as: UTF8.self).trimmingCharacters(in: .whitespaces)
-        width = Int(size[0]) << 8 | Int(size[1])
-        height = Int(size[2]) << 8 | Int(size[3])
-        self.session = session
+        self.init(firmware: String(decoding: firmware, as: UTF8.self).trimmingCharacters(in: .whitespaces),
+                  width: Int(size[0]) << 8 | Int(size[1]), height: Int(size[2]) << 8 | Int(size[3]),
+                  session: session)
     }
 
     /// The screen as the frame reports it, e.g. "400 x 400".

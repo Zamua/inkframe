@@ -42,3 +42,35 @@ public protocol FrameLink: Sendable {
     /// ended).
     func transmit(_ command: [UInt8]) async throws -> APDUResponse
 }
+
+/// What a link throws for a command it cannot send as it is: Core NFC sends
+/// only well-formed ISO 7816 APDUs.
+public struct UnsendableCommand: Error, Sendable {
+    public init() {}
+}
+
+/// How the frame answered one command.
+public enum LinkAnswer: Sendable, Equatable {
+    case reply(APDUResponse)
+    /// The link stayed up but the frame did not answer in time.
+    case silent
+    /// The link could not send the command at all.
+    case unsendable
+    /// The link failed: most often the phone moved.
+    case lost
+}
+
+extension FrameLink {
+    /// Sends `command` and sorts out what came back.
+    func answer(to command: [UInt8]) async -> LinkAnswer {
+        do {
+            return .reply(try await transmit(command))
+        } catch is NoResponse {
+            return .silent
+        } catch is UnsendableCommand {
+            return .unsendable
+        } catch {
+            return .lost
+        }
+    }
+}

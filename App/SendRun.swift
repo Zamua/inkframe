@@ -21,7 +21,7 @@ final class SendRun: Identifiable {
         /// never said it was done: only the person holding it can tell.
         case ask
         case interrupted
-        case unsupported(screen: String?)
+        case unsupported(FrameIdentity)
         case noNFC
 
         init(_ outcome: WriteOutcome) {
@@ -29,7 +29,7 @@ final class SendRun: Identifiable {
             case .shown: self = .shown
             case .unconfirmed: self = .ask
             case .interrupted: self = .interrupted
-            case let .unsupported(screen): self = .unsupported(screen: screen)
+            case let .unsupported(identity): self = .unsupported(identity)
             }
         }
     }
@@ -104,10 +104,10 @@ final class SendRun: Identifiable {
     }
 
     private static func write(_ screen: VidaBayScreen, steps: AsyncStream<WriteStep>.Continuation)
-        -> FrameOperation {
+        -> FrameOperation<WriteOutcome> {
         { application, link, say in
             say("Sending your picture. Keep still...")
-            let outcome = await VidaBayWrite.run(screen, application: application, link: link) { step in
+            let outcome = await FrameSend.run(screen, application: application, link: link) { step in
                 if let message = progress(step) { say(message) }
                 steps.yield(step)
             }
@@ -130,7 +130,7 @@ final class SendRun: Identifiable {
 
     #if DEBUG
     /// The stage without a frame, for simulator screenshots:
-    /// `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|noNFC`,
+    /// `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
     /// or `-mockStage play` (and `-mockEnding ask`) to run a whole send.
     func mock(_ stage: String, ending: String?) {
         switch stage {
@@ -140,7 +140,9 @@ final class SendRun: Identifiable {
         case "shown": phase = .finished(.shown)
         case "ask": phase = .finished(.ask)
         case "interrupted": phase = .finished(.interrupted)
-        case "unsupported": phase = .finished(.unsupported(screen: "240 x 416"))
+        case "unsupported": phase = .finished(.unsupported(.vidaBay(VidaBayInfo(
+            firmware: "SN3G-31-V103", width: 240, height: 416, session: [0, 0, 0, 0]))))
+        case "variant": phase = .finished(.unsupported(.vidaBayHeaderless))
         case "noNFC": phase = .finished(.noNFC)
         case "play": Task { await play(ending: ending == "ask" ? .ask : .shown) }
         default: phase = .align

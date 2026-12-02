@@ -11,6 +11,9 @@ e-ink frames.
   the screen size from the frame and draws for 400 x 400; a frame that reports
   another size, or doesn't answer the handshake, gets nothing written, and the
   app says so.
+- Some older Snap frames use a variant of the protocol that the app can't
+  write to yet. Long-press "Send to frame" and choose "Identify frame" to see,
+  read-only, what a frame answers.
 - Not on the App Store. Build it yourself (below).
 
 ## Privacy
