@@ -190,7 +190,7 @@ has no driver for them and writes nothing to them.
 
 ## Identify frame
 
-Pressing and holding Send to frame, or the menu at the top right, offers
+Pressing and holding Send to frame, with or without a photo, offers
 "Identify frame", a read-only diagnostic.
 It sends the status query; a frame that takes APDUs then gets the info read,
 and chip `26 52` gets the info read in each form a phone can send (inside an
