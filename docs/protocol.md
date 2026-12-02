@@ -31,10 +31,11 @@ included or quoted. Byte values are facts of the wire protocol.
   stops polling 50 seconds after the frame is found.
 - A frame that stays connected but does not answer in time shows up as Core
   NFC's "tag response error" (code 102). During the redraw that is normal, and
-  the write asks again. An app cannot set how long Core NFC waits for a reply, while
-  the official Android app waits up to 3 seconds in the opener and 30 seconds
-  during the write, so a reply that is merely slow fails only on an iPhone.
-  Inkframe therefore sends a command left unanswered again (below).
+  the write asks again. An app cannot set how long Core NFC waits for a
+  reply, while the official Android app waits up to 3 seconds in the opener
+  and 30 seconds during the write, so a reply that is merely slow fails only
+  on an iPhone. Inkframe therefore sends a command left unanswered again
+  (below).
 
 ## Framing
 
