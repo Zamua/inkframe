@@ -5,15 +5,20 @@ import Foundation
 public final class RecordingLink<Link: FrameLink>: FrameLink, @unchecked Sendable {
     private let link: Link
     private let lock = NSLock()
+    private let now: @Sendable () -> ContinuousClock.Instant
     private var recorded: [SendLog.Exchange] = []
 
-    public init(_ link: Link) { self.link = link }
+    /// `now` times each exchange; tests pass a still clock.
+    public init(_ link: Link, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+        self.link = link
+        self.now = now
+    }
 
     /// Every exchange so far, in order.
     public var exchanges: [SendLog.Exchange] { lock.withLock { recorded } }
 
     public func transmit(_ command: [UInt8]) async throws -> APDUResponse {
-        let started = ContinuousClock.now
+        let started = now()
         do {
             let response = try await link.transmit(command)
             record(command, .reply(response), since: started)
@@ -25,7 +30,7 @@ public final class RecordingLink<Link: FrameLink>: FrameLink, @unchecked Sendabl
     }
 
     private func record(_ command: [UInt8], _ answer: LinkAnswer, since started: ContinuousClock.Instant) {
-        let exchange = SendLog.Exchange(command: command, answer: answer, elapsed: .now - started)
+        let exchange = SendLog.Exchange(command: command, answer: answer, elapsed: now() - started)
         lock.withLock { recorded.append(exchange) }
     }
 }
