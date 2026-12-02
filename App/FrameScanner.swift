@@ -15,15 +15,28 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
     private var session: NFCTagReaderSession?
     private var operation: FrameOperation<any Sendable>?
     private var continuation: CheckedContinuation<(any Sendable)?, Never>?
+    private var onFound: (@Sendable () -> Void)?
+    /// Whether this scan has seen a frame yet.
+    private var sawFrame = false
+
+    /// Said on the scan sheet the moment the phone sees a frame, before any
+    /// command: the hold is right, so the person can stop moving.
+    static let foundMessage = "Found your frame. Keep still..."
+    /// Said when no frame has turned up after `searchHintDelay`: readers sit
+    /// in different spots on different iPhones.
+    static let searchHint = "No frame yet. Move it slowly along the top of the phone, behind it."
+    static let searchHintDelay: TimeInterval = 10
 
     /// Whether this device can read NFC tags at all.
     static var isAvailable: Bool { NFCTagReaderSession.readingAvailable }
 
     /// Shows the system scan sheet, runs `operation` on the first frame found
     /// and returns what it came to. Nil when no frame was reached: the person
-    /// cancelled, the scan timed out, or the tag was not a frame.
+    /// cancelled, the scan timed out, or the tag was not a frame. `onFound`
+    /// is called once the phone sees a frame, before it connects.
     func run<Result: Sendable>(_ operation: @escaping FrameOperation<Result>,
-                               message: String = "Frame behind the phone, tilted, its bottom-left corner at the top left. Keep still.")
+                               message: String = "Frame behind the phone, tilted, its bottom-left corner at the top left. Keep still.",
+                               onFound: @escaping @Sendable () -> Void = {})
         async -> Result? {
         guard NFCTagReaderSession.readingAvailable else { return nil }
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<(any Sendable)?, Never>) in
@@ -36,9 +49,16 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
                 }
                 self.operation = { application, link, say in await operation(application, link, say) }
                 self.continuation = continuation
+                self.onFound = onFound
+                self.sawFrame = false
                 self.session = session
                 session.alertMessage = message
                 session.begin()
+                let scan = ObjectIdentifier(session)
+                self.queue.asyncAfter(deadline: .now() + Self.searchHintDelay) {
+                    guard let current = self.session, ObjectIdentifier(current) == scan, !self.sawFrame else { return }
+                    current.alertMessage = Self.searchHint
+                }
             }
         }
         return result as? Result
@@ -49,6 +69,7 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
     private func finish(_ outcome: (any Sendable)?) {
         session = nil
         operation = nil
+        onFound = nil
         continuation?.resume(returning: outcome)
         continuation = nil
     }
@@ -70,6 +91,9 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
             finish(nil)
             return
         }
+        sawFrame = true
+        session.alertMessage = Self.foundMessage
+        onFound?()
         // Only Sendable values cross into the completion handler and the
         // operation's task; the session is reached through `self` on `queue`.
         let application = tag.initialSelectedAID

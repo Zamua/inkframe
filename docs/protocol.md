@@ -182,7 +182,7 @@ has no driver for them and writes nothing to them.
 
 ## Identify frame
 
-Long-pressing "Send to frame" offers "Identify frame", a read-only diagnostic.
+The menu at the top right offers "Identify frame", a read-only diagnostic.
 It sends the status query; a frame that takes APDUs then gets the info read,
 and chip `26 52` gets the info read in each form a phone can send (inside an
 APDU, as the bare frame, with its fifth byte made a length, and as its first

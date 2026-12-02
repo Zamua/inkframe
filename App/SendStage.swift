@@ -33,7 +33,7 @@ struct SendStage: View {
                     .allowsHitTesting(false)
                     cornerLabel
                         .offset(x: hold.corner.x + 12, y: hold.corner.y + 6)
-                        .opacity(run.phase == .align || run.phase == .waiting ? 1 : 0)
+                        .opacity(run.phase == .align || run.phase == .waiting || run.phase == .found ? 1 : 0)
                     bottom(layout)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -55,11 +55,15 @@ struct SendStage: View {
             }
         }
         .animation(.smooth(duration: 0.5), value: run.phase)
-        .sensoryFeedback(trigger: run.phase) { _, phase in
-            switch phase {
-            case .finished(.shown): .success
-            case .finished(.interrupted): .warning
-            case .drawing: .impact(weight: .light)
+        .sensoryFeedback(trigger: run.phase) { old, new in
+            switch (old, new) {
+            // The phone sees the frame: the hold is right.
+            case (_, .found): .impact(weight: .heavy)
+            // The first packet went in.
+            case (.found, .sending): .impact(weight: .light)
+            case (_, .drawing): .impact(weight: .light)
+            case (_, .finished(.shown)): .success
+            case (_, .finished(.interrupted)): .warning
             default: nil
             }
         }
@@ -167,7 +171,7 @@ struct SendStage: View {
     /// app. A send that didn't get there leaves the picture where it was.
     @ViewBuilder private var picture: some View {
         switch run.phase {
-        case .align, .waiting, .finished(.interrupted), .finished(.unsupported), .finished(.noNFC):
+        case .align, .waiting, .found, .finished(.interrupted), .finished(.unsupported), .finished(.noNFC):
             ScreenImage(image: run.preview)
         case .sending:
             ScreenImage(image: run.preview)
@@ -180,6 +184,7 @@ struct SendStage: View {
     @ViewBuilder private var caption: some View {
         let text: String? = switch run.phase {
         case .waiting: "Waiting for your frame…"
+        case .found: "Found your frame. Keep still…"
         case .sending: "Sending to your frame…"
         case .drawing: "Drawing on your frame…"
         default: nil

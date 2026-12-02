@@ -2,7 +2,7 @@ import InkframeCore
 import SwiftUI
 import UIKit
 
-/// The hidden "Identify frame" diagnostic (long-press Send to frame): one
+/// The "Identify frame" diagnostic (the menu at the top right): one
 /// scan of read-only commands (`FrameProbe`) and a report to copy.
 enum IdentifyFrame {
     static let title = "Identify frame"

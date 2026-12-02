@@ -10,6 +10,8 @@ final class SendRun: Identifiable {
     enum Phase: Equatable {
         case align
         case waiting
+        /// The phone sees the frame; nothing is sent yet.
+        case found
         case sending(sent: Int, of: Int)
         case drawing(since: Date)
         case finished(Ending)
@@ -61,7 +63,7 @@ final class SendRun: Identifiable {
     /// How much of the picture is on the frame, from 0 to 1.
     var sent: Double {
         switch phase {
-        case .align, .waiting: 0
+        case .align, .waiting, .found: 0
         case let .sending(sent, count): Double(sent) / Double(max(count, 1))
         case .drawing, .finished: 1
         }
@@ -74,11 +76,12 @@ final class SendRun: Identifiable {
         }
         phase = .waiting
         packetTimes = []
-        // The write never waits for the screen: its steps queue up here and
-        // are shown in order, all of them before the ending.
-        let (steps, feed) = AsyncStream.makeStream(of: WriteStep.self)
-        let shown = Task { for await step in steps { self.step(step) } }
-        let sent = await scanner.run(Self.write(screen, steps: feed))
+        // The write never waits for the screen: the frame being found and the
+        // write's steps queue up here and are shown in order, all of them
+        // before the ending.
+        let (events, feed) = AsyncStream.makeStream(of: Progress.self)
+        let shown = Task { for await event in events { self.show(event) } }
+        let sent = await scanner.run(Self.write(screen, events: feed), onFound: { feed.yield(.found) })
         feed.finish()
         await shown.value
         // No frame reached: the person cancelled, or it timed out. Back to
@@ -97,6 +100,19 @@ final class SendRun: Identifiable {
 
     func lineUpAgain() { phase = .align }
 
+    /// What the stage hears from a send, in order.
+    private enum Progress: Sendable {
+        case found
+        case step(WriteStep)
+    }
+
+    private func show(_ event: Progress) {
+        switch event {
+        case .found: if phase == .waiting { phase = .found }
+        case let .step(step): self.step(step)
+        }
+    }
+
     private func step(_ step: WriteStep) {
         switch step {
         case let .sending(index, count):
@@ -114,14 +130,14 @@ final class SendRun: Identifiable {
         let exchanges: [SendLog.Exchange]
     }
 
-    private static func write(_ screen: VidaBayScreen, steps: AsyncStream<WriteStep>.Continuation)
+    /// The scan sheet keeps saying the frame was found until the packets go.
+    private static func write(_ screen: VidaBayScreen, events: AsyncStream<Progress>.Continuation)
         -> FrameOperation<Sent> {
         { application, link, say in
-            say("Sending your picture. Keep still...")
             let recording = RecordingLink(link)
             let outcome = await FrameSend.run(screen, application: application, link: recording) { step in
                 if let message = progress(step) { say(message) }
-                steps.yield(step)
+                events.yield(.step(step))
             }
             say(outcome == .shown ? "Done." : "Finished.")
             return Sent(outcome: outcome, exchanges: recording.exchanges)
@@ -142,11 +158,12 @@ final class SendRun: Identifiable {
 
     #if DEBUG
     /// The stage without a frame, for simulator screenshots:
-    /// `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
+    /// `-mockStage align|waiting|found|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
     /// or `-mockStage play` (and `-mockEnding ask`) to run a whole send.
     func mock(_ stage: String, ending: String?) {
         switch stage {
         case "waiting": phase = .waiting
+        case "found": phase = .found
         case "sending": phase = .sending(sent: 90, of: 223)
         case "drawing": phase = .drawing(since: .now)
         case "shown": phase = .finished(.shown)
@@ -165,6 +182,8 @@ final class SendRun: Identifiable {
         try? await Task.sleep(for: .seconds(2.5))
         phase = .waiting
         try? await Task.sleep(for: .seconds(1.5))
+        phase = .found
+        try? await Task.sleep(for: .seconds(1))
         let count = 223
         for index in 1...count {
             step(.sending(index, of: count))
