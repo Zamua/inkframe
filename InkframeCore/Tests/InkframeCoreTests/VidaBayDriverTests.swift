@@ -412,6 +412,10 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
 }
 
 @Suite struct SendLogTests {
+    /// A clock that never moves, so every exchange takes 0 ms however busy
+    /// the machine running the tests is.
+    static let still = ContinuousClock.now
+
     @Test func theReportCountsReSendsAndHidesTheLockID() async {
         let frame = ModelFrame()
         frame.packet = { index, attempt in
@@ -421,7 +425,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
             default: asks([0x09, 0x02], for: index + 1)
             }
         }
-        let link = RecordingLink(frame)
+        let link = RecordingLink(frame, now: { Self.still })
         let outcome = await FrameSend.run(patterned, application: VidaBayProtocol.applicationID, link: link,
                                           pause: { _ in })
         #expect(outcome == .shown)
@@ -440,7 +444,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
     @Test func aShortSendIsShownWhole() async {
         let frame = ModelFrame()
         frame.status = lost
-        let link = RecordingLink(frame)
+        let link = RecordingLink(frame, now: { Self.still })
         let outcome = await FrameSend.run(patterned, application: VidaBayProtocol.applicationID, link: link,
                                           pause: { _ in })
         let report = SendLog.report(link.exchanges, outcome: outcome)
