@@ -64,9 +64,9 @@ the app does not use.
   hold's real-size geometry (`SnapFrame` in millimetres). `FrameScanner` is
   the Core NFC adapter: it runs one `FrameOperation` per scan and returns its
   result, or nil when no frame was reached. `IdentifyFrame` runs the probe
-  (Send's long press or the top-right menu, "Identify frame"); `SendRun`
-  records each send through a `RecordingLink` for "Last send details" (same
-  menus, memory only); both
+  (Send's long press, "Identify frame"); `SendRun` records each send
+  through a `RecordingLink` for "Last send details" (same menu, memory
+  only); both
   show in `DiagnosticReportView` to copy or share. `InboxPhoto` takes a
   photo another app hands over (Share → inkframe): Info.plist registers the
   app as a viewer of `public.image`, iOS copies the file into
@@ -141,5 +141,9 @@ the app does not use.
   stage shows it as a green pill by a green outline, above the sheet.
   Identify and Last send details are back on Send's long press, and stay
   in the top-right menu for when there is no photo.
+- v1.5.4: the top-right menu is gone. Send's long press opens the
+  diagnostics with or without a photo: with none, Send only looks off
+  (gray label) and a tap does nothing. A toolbar `Menu` takes the glass
+  style but not the prominent fill, so Send is red text on glass.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
