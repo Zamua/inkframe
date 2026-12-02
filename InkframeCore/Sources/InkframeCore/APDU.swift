@@ -60,17 +60,37 @@ public enum LinkAnswer: Sendable, Equatable {
     case lost
 }
 
+extension LinkAnswer {
+    /// What a failed `transmit` came to.
+    init(failure: any Error) {
+        switch failure {
+        case is NoResponse: self = .silent
+        case is UnsendableCommand: self = .unsendable
+        default: self = .lost
+        }
+    }
+}
+
 extension FrameLink {
     /// Sends `command` and sorts out what came back.
     func answer(to command: [UInt8]) async -> LinkAnswer {
         do {
             return .reply(try await transmit(command))
-        } catch is NoResponse {
-            return .silent
-        } catch is UnsendableCommand {
-            return .unsendable
         } catch {
-            return .lost
+            return LinkAnswer(failure: error)
         }
+    }
+
+    /// Sends `command`, and sends it again after `pauseBetween` while the
+    /// frame leaves it unanswered, up to `tries` sendings in all. Silent only
+    /// when every sending was.
+    func answer(to command: [UInt8], tries: Int, pausing pauseBetween: Duration,
+                pause: @Sendable (Duration) async -> Void) async -> LinkAnswer {
+        var answer = await answer(to: command)
+        for _ in 1..<max(tries, 1) where answer == .silent {
+            await pause(pauseBetween)
+            answer = await self.answer(to: command)
+        }
+        return answer
     }
 }

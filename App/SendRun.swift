@@ -38,6 +38,9 @@ final class SendRun: Identifiable {
     let screen: VidaBayScreen
     let preview: CGImage
     private(set) var phase: Phase = .align
+    /// The last send that reached a frame, exchange by exchange, for the
+    /// hidden "Last send details".
+    private(set) var details: DiagnosticReport?
     /// When each packet left, for the picture flowing into the frame.
     private(set) var packetTimes: [Date] = []
 
@@ -75,16 +78,18 @@ final class SendRun: Identifiable {
         // are shown in order, all of them before the ending.
         let (steps, feed) = AsyncStream.makeStream(of: WriteStep.self)
         let shown = Task { for await step in steps { self.step(step) } }
-        let outcome = await scanner.run(Self.write(screen, steps: feed))
+        let sent = await scanner.run(Self.write(screen, steps: feed))
         feed.finish()
         await shown.value
         // No frame reached: the person cancelled, or it timed out. Back to
         // lining up.
-        guard let outcome else {
+        guard let sent else {
             phase = .align
             return
         }
-        phase = .finished(Ending(outcome))
+        details = DiagnosticReport(title: "Last send details", text: SendLog.report(
+            sent.exchanges, outcome: sent.outcome, context: [DiagnosticReport.aboutTheApp()]))
+        phase = .finished(Ending(sent.outcome))
     }
 
     /// The answer to "Is your picture on the frame?".
@@ -103,16 +108,23 @@ final class SendRun: Identifiable {
         }
     }
 
+    /// What a write came to, and every exchange it took.
+    private struct Sent: Sendable {
+        let outcome: WriteOutcome
+        let exchanges: [SendLog.Exchange]
+    }
+
     private static func write(_ screen: VidaBayScreen, steps: AsyncStream<WriteStep>.Continuation)
-        -> FrameOperation<WriteOutcome> {
+        -> FrameOperation<Sent> {
         { application, link, say in
             say("Sending your picture. Keep still...")
-            let outcome = await FrameSend.run(screen, application: application, link: link) { step in
+            let recording = RecordingLink(link)
+            let outcome = await FrameSend.run(screen, application: application, link: recording) { step in
                 if let message = progress(step) { say(message) }
                 steps.yield(step)
             }
             say(outcome == .shown ? "Done." : "Finished.")
-            return outcome
+            return Sent(outcome: outcome, exchanges: recording.exchanges)
         }
     }
 

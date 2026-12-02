@@ -31,7 +31,10 @@ included or quoted. Byte values are facts of the wire protocol.
   stops polling 50 seconds after the frame is found.
 - A frame that stays connected but does not answer in time shows up as Core
   NFC's "tag response error" (code 102). During the redraw that is normal, and
-  the write asks again.
+  the write asks again. An app cannot set how long Core NFC waits for a reply, while
+  the official Android app waits up to 3 seconds in the opener and 30 seconds
+  during the write, so a reply that is merely slow fails only on an iPhone.
+  Inkframe therefore sends a command left unanswered again (below).
 
 ## Framing
 
@@ -73,7 +76,9 @@ Every operation starts the same way, 100 ms after connecting:
 3. **Lock ID read**: `00 4A 01 09 00`, 23 zeros, S. The frame expects it
    before every operation. Inkframe reads it and does nothing with it.
 
-A lost link here means the phone moved. Silence, or a reply without `90 00`,
+A lost link here means the phone moved. A read left unanswered is sent again
+150 ms later, up to 3 sendings in all; one still unanswered, like a lost
+link, ends the attempt as interrupted, to try again. A reply without `90 00`
 means a frame that does not speak this protocol.
 
 ### Identify, then drive
@@ -120,9 +125,13 @@ No frame with such firmware has been tried.
    is drawn. A reply too short to read, or none at all while the frame is
    busy redrawing, keeps the polls going.
 
-Anything unexpected before the refresh (a lost link, a refused command, a
-request for a packet out of order) stops the write, and the picture on the
-frame does not change: nothing is drawn until the refresh. Once the refresh
+A command of steps 4 to 6 left unanswered is sent again 150 ms later, up to
+3 sendings in all, and the frame's reply decides what follows: a frame that
+took a packet but answered too late asks for the next one. Anything else
+unexpected before the refresh (a lost link, a refused command, a request for
+a packet out of order, or a command unanswered 3 times) stops the write, and
+the picture on the frame does not change: nothing is drawn until the
+refresh. Once the refresh
 has gone, the polls stop at `09 03`, a lost link, 250 polls or the 50-second
 limit; without a `09 03`, Inkframe asks the person whether the picture is on
 the frame.
@@ -182,6 +191,11 @@ selected AID and the tag's historical bytes (which name the chip's maker and
 model, not the one chip), each command, the raw reply or what happened instead (no answer, refused by Core
 NFC, link lost), the chip and cipher, and what the frame was identified as,
 as text to copy or share. It writes nothing and sends nothing anywhere.
+
+The same menu has "Last send details": the last send that reached a frame,
+exchange by exchange (each command named, the start of each reply, the time
+each took), with counts of packets, re-sends and unanswered commands. Packet
+data and the lock ID are not shown, and the details are kept in memory only.
 
 ## What Inkframe never sends
 

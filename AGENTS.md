@@ -44,6 +44,7 @@ the app does not use.
   `WriteStep`, `WriteOutcome`), `VidaBay.swift` (command bytes, reply
   offsets, `VidaBayInfo`), `VidaBayDriver.swift` (the APDU write),
   `FrameProbe.swift` (the read-only identify probe and its text report),
+  `SendLog.swift` (`RecordingLink` and the "Last send details" text),
   `VidaBayScreen.swift` (panel colors and packing) and `Photo.swift`
   (`PhotoCrop`, the OKLab match and dither to the panel's colors). Tests use
   a model frame (`VidaBayDriverTests`) or a scripted link (`FrameTests`) and
@@ -60,12 +61,15 @@ the app does not use.
   hold's real-size geometry (`SnapFrame` in millimetres). `FrameScanner` is
   the Core NFC adapter: it runs one `FrameOperation` per scan and returns its
   result, or nil when no frame was reached. `IdentifyFrame` runs the probe
-  (long-press Send, "Identify frame") and shows the report to copy or share.
+  (long-press Send, "Identify frame"); `SendRun` records each send through a
+  `RecordingLink` for "Last send details" (same menu, memory only); both
+  show in `DiagnosticReportView` to copy or share.
   Debug builds take
   `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
   or `-mockStage play` (with `-mockEnding ask`) for a whole send, to show the
   stage in the simulator, which has no NFC; `-mockIdentify YES` shows the
-  identify report for a model `26 52` frame.
+  identify report for a model `26 52` frame, and `-mockLastSend YES` the
+  details of a send to `MockFrame` that goes silent at packet 90.
 - `Config/`: Info.plist (AID list, export compliance) and entitlements, kept
   out of `App/` so they are not copied as resources.
 - `Inkframe.xcodeproj`: hand-written, objectVersion 77. Simulator build:
@@ -90,5 +94,11 @@ the app does not use.
 - v1.4: identify, then drive (`FrameDetector`, `FrameDriver`), the same bytes
   on the wire for APDU frames; the hidden read-only "Identify frame" probe, to
   learn what an older frame answers before any driver is built for it.
+- v1.4.1: a command left unanswered (Core NFC error 102) is sent again, up
+  to 3 sendings, in the opener and the write (Core NFC's reply timeout is
+  fixed; VidaBay's Android app waits up to 30 s); unanswered opener reads end
+  as interrupted, not unsupported. Hidden "Last send details". Tested frames:
+  `SN3G-31-V103` writes; `SN3H-G-31-V100` identifies as an APDU frame and is
+  written the same way, but its first send dropped at about packet 90.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.

@@ -11,8 +11,11 @@ struct StudioView: View {
     @State private var pickerItem: PhotosPickerItem?
     /// The send on screen, if any.
     @State private var run: SendRun?
-    /// The hidden diagnostic's report, once it has one.
-    @State private var identifyReport: IdentifyReport?
+    /// The hidden diagnostic on screen, if any.
+    @State private var report: DiagnosticReport?
+    /// The last send that reached a frame, for "Last send details". Kept in
+    /// memory only.
+    @State private var lastSend: DiagnosticReport?
 
     var body: some View {
         NavigationStack {
@@ -40,10 +43,11 @@ struct StudioView: View {
             SendStage(run: run) {
                 Task { await run.send(with: scanner) }
             } close: {
+                lastSend = run.details ?? lastSend
                 self.run = nil
             }
         }
-        .sheet(item: $identifyReport) { IdentifyReportView(report: $0) }
+        .sheet(item: $report) { DiagnosticReportView(report: $0) }
         #if DEBUG
         .task { showMockStage() }
         #endif
@@ -151,11 +155,13 @@ struct StudioView: View {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-            // A long press offers the hidden read-only diagnostic.
+            // A long press offers the hidden diagnostics: both only read.
             Menu {
-                Button("Identify frame", systemImage: "magnifyingglass") {
-                    Task { identifyReport = await IdentifyFrame.run(with: scanner) }
+                Button(IdentifyFrame.title, systemImage: "magnifyingglass") {
+                    Task { report = await IdentifyFrame.run(with: scanner) }
                 }
+                Button("Last send details", systemImage: "list.bullet.rectangle") { report = lastSend }
+                    .disabled(lastSend == nil)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "wave.3.right")
@@ -178,11 +184,17 @@ struct StudioView: View {
 
     #if DEBUG
     /// The send stage in the simulator, which has no NFC:
-    /// `-mockStage <phase>` (see `SendRun.mock`), or `-mockIdentify YES` for
-    /// the diagnostic's report.
+    /// `-mockStage <phase>` (see `SendRun.mock`), or `-mockIdentify YES` /
+    /// `-mockLastSend YES` for a diagnostic's report.
     private func showMockStage() {
         if UserDefaults.standard.bool(forKey: "mockIdentify") {
-            Task { identifyReport = await IdentifyFrame.mock() }
+            Task { report = await IdentifyFrame.mock() }
+        }
+        if UserDefaults.standard.bool(forKey: "mockLastSend") {
+            Task {
+                lastSend = await MockFrame.lastSend()
+                report = lastSend
+            }
         }
         guard let stage = UserDefaults.standard.string(forKey: "mockStage") else { return }
         Task {
