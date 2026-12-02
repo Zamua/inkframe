@@ -105,5 +105,7 @@ the app does not use.
   all); the middle repeat is gone. Hidden "Last send details". Tested frames:
   `SN3G-31-V103` and `SN3H-G-31-V100` both write (the latter's v1.4 send
   dropped at about packet 90; v1.4.1 wrote it).
+- v1.4.2: the app's name is lowercase, "inkframe", in its title, copy, NFC
+  prompt and diagnostic reports, matching the home-screen name.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
