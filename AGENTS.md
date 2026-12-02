@@ -122,5 +122,11 @@ the app does not use.
   frame the sheet suggests moving it along the top of the phone (readers sit
   in different spots on different iPhones). The diagnostics moved to a menu
   at the top right, usable without a photo.
+- v1.5.2: the lock ID read is sent again on silence like the write's
+  commands, and a frame still silent after 3 sendings gets the operation
+  frame anyway (nothing uses the lock ID; a refusal or lost link still
+  stops). A 13 Pro send stalled there with Core NFC's ~1.3 s wait. The send
+  stage fades its frame guide (and the close button) for 0.15 s before
+  closing, so the guide never slides over the studio.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
