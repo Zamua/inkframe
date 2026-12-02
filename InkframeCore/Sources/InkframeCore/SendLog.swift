@@ -53,7 +53,7 @@ public enum SendLog {
     static let shownLast = 16
 
     public static func report(_ exchanges: [Exchange], outcome: WriteOutcome, context: [String] = []) -> String {
-        var lines = ["Inkframe: last send"] + context
+        var lines = ["inkframe: last send"] + context
         lines.append("Outcome: \(describe(outcome))")
         lines += summary(exchanges)
         lines.append("")

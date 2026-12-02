@@ -293,9 +293,9 @@ struct SendStage: View {
         case .unsupported(.unknown):
             return "It didn't answer the way Snap frames do, so nothing was written."
         case .unsupported(.vidaBayHeaderless):
-            return "This Snap has a chip (26 52) that Inkframe can't write to yet. Nothing was written."
+            return "This Snap has a chip (26 52) that inkframe can't write to yet. Nothing was written."
         case let .unsupported(.vidaBay(info)):
-            return "Inkframe draws \(VidaBayScreen.width) x \(VidaBayScreen.height) pictures, and this frame "
+            return "inkframe draws \(VidaBayScreen.width) x \(VidaBayScreen.height) pictures, and this frame "
                 + "reports a \(info.screen) screen. Nothing was written."
         case .noNFC:
             return "Sending a picture needs an iPhone with NFC."

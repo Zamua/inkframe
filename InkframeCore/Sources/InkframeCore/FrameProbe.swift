@@ -63,7 +63,7 @@ public enum FrameProbe {
     /// What the probe found, as plain text to read on the phone and copy.
     /// `context` lines (app version, the tag Core NFC reported) go first.
     public static func report(_ steps: [Step], context: [String] = []) -> String {
-        var lines = ["Inkframe: identify frame (read-only)"] + context + [""]
+        var lines = ["inkframe: identify frame (read-only)"] + context + [""]
         for (number, step) in steps.enumerated() {
             lines.append("\(number + 1). \(step.name)")
             lines.append("   > \(hex(step.command))")
@@ -86,7 +86,7 @@ public enum FrameProbe {
     static func describe(_ identity: FrameIdentity) -> String {
         switch identity {
         case let .vidaBay(info):
-            let writes = VidaBayDriver().canWrite(identity) ? "Inkframe writes to it" : "Inkframe does not write to it"
+            let writes = VidaBayDriver().canWrite(identity) ? "inkframe writes to it" : "inkframe does not write to it"
             return "VidaBay, APDU frames, firmware \(info.firmware), \(info.screen) (\(writes))"
         case .vidaBayHeaderless: return "VidaBay chip 26 52, frames without the APDU header (no driver yet)"
         case .unknown: return "unknown (no driver)"

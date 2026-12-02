@@ -67,7 +67,7 @@ private final class StubDriver: FrameDriver, @unchecked Sendable {
         #expect(report.contains("firmware \"SN3G-31-V103\", screen 400 x 400, version 103"))
         #expect(report.contains("< no 90 00") == false)
         #expect(report.hasSuffix(
-            "Identified as: VidaBay, APDU frames, firmware SN3G-31-V103, 400 x 400 (Inkframe writes to it)"))
+            "Identified as: VidaBay, APDU frames, firmware SN3G-31-V103, 400 x 400 (inkframe writes to it)"))
     }
 
     @Test func chip2652GetsTheInfoReadInEveryFormAPhoneCanSend() async {
@@ -112,6 +112,6 @@ private final class StubDriver: FrameDriver, @unchecked Sendable {
     @Test func aScreenOfAnotherSizeIsReportedAsNotWritten() {
         let info = VidaBayInfo(VidaBayReply(try! infoReply(size: [0x00, 0xF0, 0x01, 0xA0]).response()))!
         #expect(FrameProbe.describe(.vidaBay(info))
-            == "VidaBay, APDU frames, firmware SN3G-31-V103, 240 x 416 (Inkframe does not write to it)")
+            == "VidaBay, APDU frames, firmware SN3G-31-V103, 240 x 416 (inkframe does not write to it)")
     }
 }

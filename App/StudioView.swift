@@ -29,7 +29,7 @@ struct StudioView: View {
             }
             .frame(maxWidth: .infinity)
             .background(Paper())
-            .navigationTitle("Inkframe")
+            .navigationTitle("inkframe")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .onChange(of: pickerItem) {
