@@ -24,7 +24,8 @@ in Info.plist. Every command is `00 4A 00 00`, a length and a body. A send
 first identifies the frame (`FrameDetector`: status query, then the info read
 for firmware, screen size and session value), then hands it to the first
 `FrameDriver` that can write to it. The one driver, `VidaBayDriver`, writes to
-any firmware with a 400 x 400 screen (tested on `SN3G-31-V103`): the lock ID
+any firmware with a 400 x 400 screen (tested on `SN3G-31-V103` and
+`SN3H-G-31-V100`): the lock ID
 read, then the operation frame, the write start,
 223 packets of 2-bit pixels and the refresh, polled until the frame answers
 `09 03`. The packets follow whatever number each reply names, as VidaBay's
@@ -102,7 +103,7 @@ the app does not use.
   before the first command, as VidaBay's app waits. Packets follow the
   frame's named index with no status check (cap: 3 sendings per packet in
   all); the middle repeat is gone. Hidden "Last send details". Tested frames:
-  `SN3G-31-V103` writes; `SN3H-G-31-V100` identifies as an APDU frame and is
-  written the same way, but its first send dropped at about packet 90.
+  `SN3G-31-V103` and `SN3H-G-31-V100` both write (the latter's v1.4 send
+  dropped at about packet 90; v1.4.1 wrote it).
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.

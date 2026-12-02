@@ -5,15 +5,17 @@ e-ink frames.
 
 ## Status and compatibility
 
-- Tested on VidaBay Snap frames on firmware **SN3G-31-V103**, which have a
-  **400 x 400 four-color** panel (black, white, yellow, red).
+- Tested on VidaBay Snap frames on firmware **SN3G-31-V103** and
+  **SN3H-G-31-V100**, both with a **400 x 400 four-color** panel (black,
+  white, yellow, red).
 - Other firmware that answers the same handshake should work. The app reads
   the screen size from the frame and draws for 400 x 400; a frame that reports
   another size, or doesn't answer the handshake, gets nothing written, and the
   app says so.
-- Some older Snap frames use a variant of the protocol that the app can't
+- Frames with chip 26 52 use a variant of the protocol that the app can't
   write to yet. Long-press "Send to frame" and choose "Identify frame" to see,
-  read-only, what a frame answers.
+  read-only, what a frame answers, or "Last send details" to see how the last
+  send went.
 - Not on the App Store. Build it yourself (below).
 
 ## Privacy
