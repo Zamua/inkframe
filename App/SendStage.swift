@@ -12,7 +12,6 @@ struct SendStage: View {
     let close: () -> Void
 
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.colorScheme) private var scheme
     /// Set as the stage starts to slide away: the guide and the close button
     /// fade first, so no glass rides down over the studio.
     @State private var leaving = false
@@ -24,7 +23,7 @@ struct SendStage: View {
             TimelineView(.animation(paused: !run.isMoving)) { timeline in
                 ZStack(alignment: .topLeading) {
                     Paper()
-                    FrameGuide(hold: hold, ink: ink, found: isConnected)
+                    FrameGuide(hold: hold, ink: Accent.ink, found: isConnected)
                         .opacity(isFinished || leaving ? 0 : 1)
                     card
                         .frame(width: layout.size.width)
@@ -47,7 +46,7 @@ struct SendStage: View {
         }
         .ignoresSafeArea()
         .statusBarHidden()
-        .tint(inkRed)
+        .tint(Accent.ink)
         .overlay(alignment: .topTrailing) {
             if (run.phase == .align || isFinished) && !leaving {
                 Button("Close", systemImage: "xmark", action: leave)
@@ -99,11 +98,6 @@ struct SendStage: View {
     /// The found state's green, dark enough for white text in either mode.
     static let foundGreen = Color(red: 0.12, green: 0.52, blue: 0.27)
 
-    /// The studio's warm ink, light at night.
-    private var ink: Color {
-        scheme == .dark ? Color(red: 0.93, green: 0.9, blue: 0.86) : Color(red: 0.24, green: 0.2, blue: 0.19)
-    }
-
     /// Points at the outline's corner until the phone finds the frame, then
     /// says so where the scan sheet cannot cover it.
     @ViewBuilder private var cornerLabel: some View {
@@ -121,7 +115,7 @@ struct SendStage: View {
         } else {
             Label("Frame's bottom-left corner", systemImage: "arrow.up.left")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(ink.opacity(0.75))
+                .foregroundStyle(Accent.ink.opacity(0.75))
                 .fixedSize()
                 .transition(.opacity)
         }
@@ -153,7 +147,7 @@ struct SendStage: View {
             let radius = 5 + 52 * (1 - pow(1 - progress, 3))
             let ring = Path(ellipseIn: CGRect(x: hold.spot.x - radius, y: hold.spot.y - radius,
                                               width: radius * 2, height: radius * 2))
-            pane.stroke(ring, with: .color(ink.opacity(0.34 * pow(1 - progress, 1.6))),
+            pane.stroke(ring, with: .color(Accent.ink.opacity(0.34 * pow(1 - progress, 1.6))),
                         lineWidth: 1 - 0.5 * progress)
         }
     }
@@ -169,7 +163,7 @@ struct SendStage: View {
         default: return
         }
         let side = picture.width
-        let edge = ink.opacity(0.22)
+        let edge = Accent.ink.opacity(0.22)
         for index in stride(from: times.count - 1, through: 0, by: -1) {
             let age = now.timeIntervalSince(times[index])
             if age > Self.flight { break }
@@ -262,7 +256,7 @@ struct SendStage: View {
             VStack(spacing: 22) {
                 Spacer()
                 HStack(alignment: .center, spacing: 14) {
-                    FrontHoldDiagram(preview: run.preview, ink: ink)
+                    FrontHoldDiagram(preview: run.preview, ink: Accent.ink)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Hold your frame behind the phone")
                             .font(.headline)
@@ -354,7 +348,7 @@ struct SendStage: View {
             .controlSize(.extraLarge)
             .padding(.horizontal, 28)
         if prominent {
-            button.buttonStyle(.glassProminent)
+            button.buttonStyle(.glassProminent).foregroundStyle(Accent.onInk)
         } else {
             button.buttonStyle(.glass).foregroundStyle(.primary)
         }
