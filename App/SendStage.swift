@@ -24,7 +24,7 @@ struct SendStage: View {
             TimelineView(.animation(paused: !run.isMoving)) { timeline in
                 ZStack(alignment: .topLeading) {
                     Paper()
-                    FrameGuide(hold: hold, ink: ink)
+                    FrameGuide(hold: hold, ink: ink, found: isConnected)
                         .opacity(isFinished || leaving ? 0 : 1)
                     card
                         .frame(width: layout.size.width)
@@ -36,7 +36,7 @@ struct SendStage: View {
                     .allowsHitTesting(false)
                     cornerLabel
                         .offset(x: hold.corner.x + 12, y: hold.corner.y + 6)
-                        .opacity(run.phase == .align || run.phase == .waiting || run.phase == .found ? 1 : 0)
+                        .opacity(isFinished ? 0 : 1)
                     bottom(layout)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -61,13 +61,10 @@ struct SendStage: View {
             }
         }
         .animation(.smooth(duration: 0.5), value: run.phase)
+        // Under the scan sheet, `SheetHaptics` taps instead: these come
+        // once it has gone.
         .sensoryFeedback(trigger: run.phase) { old, new in
             switch (old, new) {
-            // The phone sees the frame: the hold is right.
-            case (_, .found): .impact(weight: .heavy)
-            // The first packet went in.
-            case (.found, .sending): .impact(weight: .light)
-            case (_, .drawing): .impact(weight: .light)
             case (_, .finished(.shown)): .success
             case (_, .finished(.interrupted)): .warning
             default: nil
@@ -91,16 +88,43 @@ struct SendStage: View {
         if case .finished = run.phase { true } else { false }
     }
 
+    /// From the phone finding the frame to the end of the send.
+    private var isConnected: Bool {
+        switch run.phase {
+        case .found, .sending, .drawing: true
+        default: false
+        }
+    }
+
+    /// The found state's green, dark enough for white text in either mode.
+    static let foundGreen = Color(red: 0.12, green: 0.52, blue: 0.27)
+
     /// The studio's warm ink, light at night.
     private var ink: Color {
         scheme == .dark ? Color(red: 0.93, green: 0.9, blue: 0.86) : Color(red: 0.24, green: 0.2, blue: 0.19)
     }
 
-    private var cornerLabel: some View {
-        Label("Frame's bottom-left corner", systemImage: "arrow.up.left")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(ink.opacity(0.75))
-            .fixedSize()
+    /// Points at the outline's corner until the phone finds the frame, then
+    /// says so where the scan sheet cannot cover it.
+    @ViewBuilder private var cornerLabel: some View {
+        if isConnected {
+            Label(FrameScanner.foundMessage, systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Self.foundGreen, in: .capsule)
+                .fixedSize()
+                // Level with the corner, clear of the outline and the card.
+                .offset(x: 16, y: -22)
+                .transition(.scale(scale: 0.6, anchor: .topLeading).combined(with: .opacity))
+        } else {
+            Label("Frame's bottom-left corner", systemImage: "arrow.up.left")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(ink.opacity(0.75))
+                .fixedSize()
+                .transition(.opacity)
+        }
     }
 
     // MARK: The picture pouring into the frame
@@ -202,7 +226,7 @@ struct SendStage: View {
     @ViewBuilder private var caption: some View {
         let text: String? = switch run.phase {
         case .waiting: "Waiting for your frame…"
-        case .found: "Found your frame. Keep still…"
+        case .found: "Keep still…"
         case .sending: "Sending to your frame…"
         case .drawing: "Drawing on your frame…"
         default: nil
@@ -362,13 +386,15 @@ struct StageLayout {
 private struct FrameGuide: View {
     let hold: Hold
     let ink: Color
+    /// The phone has found the frame: the outline turns green.
+    let found: Bool
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
                 .glassEffect(.regular, in: Outline(path: hold.outline))
             Outline(path: hold.outline)
-                .stroke(ink.opacity(0.35), lineWidth: 1)
+                .stroke(found ? SendStage.foundGreen : ink.opacity(0.35), lineWidth: found ? 3 : 1)
             Outline(path: hold.picture)
                 .stroke(ink.opacity(0.16), lineWidth: 1)
         }

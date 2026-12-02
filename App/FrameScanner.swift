@@ -21,7 +21,7 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
 
     /// Said on the scan sheet the moment the phone sees a frame, before any
     /// command: the hold is right, so the person can stop moving.
-    static let foundMessage = "Found your frame. Keep still..."
+    static let foundMessage = "Found your frame. Keep still."
     /// Said when no frame has turned up after `searchHintDelay`: readers sit
     /// in different spots on different iPhones.
     static let searchHint = "No frame yet. Move it slowly along the top of the phone, behind it."
@@ -92,6 +92,7 @@ final class FrameScanner: NSObject, NFCTagReaderSessionDelegate, @unchecked Send
             return
         }
         sawFrame = true
+        SheetHaptics.found()
         session.alertMessage = Self.foundMessage
         onFound?()
         // Only Sendable values cross into the completion handler and the
