@@ -13,7 +13,7 @@ e-ink frames.
   another size, or doesn't answer the handshake, gets nothing written, and the
   app says so.
 - Frames with chip 26 52 use a variant of the protocol that the app can't
-  write to yet. Long-press "Send to frame" and choose "Identify frame" to see,
+  write to yet. The menu at the top right offers "Identify frame" to see,
   read-only, what a frame answers, or "Last send details" to see how the last
   send went.
 - To send a photo from Photos (or an image from Files), tap Share, then

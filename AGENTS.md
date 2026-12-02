@@ -63,7 +63,7 @@ the app does not use.
   hold's real-size geometry (`SnapFrame` in millimetres). `FrameScanner` is
   the Core NFC adapter: it runs one `FrameOperation` per scan and returns its
   result, or nil when no frame was reached. `IdentifyFrame` runs the probe
-  (long-press Send, "Identify frame"); `SendRun` records each send through a
+  (the top-right menu, "Identify frame"); `SendRun` records each send through a
   `RecordingLink` for "Last send details" (same menu, memory only); both
   show in `DiagnosticReportView` to copy or share. `InboxPhoto` takes a
   photo another app hands over (Share → inkframe): Info.plist registers the
@@ -72,7 +72,7 @@ the app does not use.
   once read. No share extension: one could not open the app without the
   responder-chain workaround.
   Debug builds take
-  `-mockStage align|waiting|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
+  `-mockStage align|waiting|found|sending|drawing|shown|ask|interrupted|unsupported|variant|noNFC`,
   or `-mockStage play` (with `-mockEnding ask`) for a whole send, to show the
   stage in the simulator, which has no NFC; `-mockIdentify YES` shows the
   identify report for a model `26 52` frame, and `-mockLastSend YES` the
@@ -116,5 +116,11 @@ the app does not use.
   image from Files) to inkframe and the app opens with it on the card,
   framed whole, replacing the last photo; an idle send stage or report
   closes first.
+- v1.5.1: the moment Core NFC sees a frame, before any command, the phone
+  gives a firm tap and the scan sheet and stage say "Found your frame. Keep
+  still", with a light tap when the first packet goes; after 10 s with no
+  frame the sheet suggests moving it along the top of the phone (readers sit
+  in different spots on different iPhones). The diagnostics moved to a menu
+  at the top right, usable without a photo.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.

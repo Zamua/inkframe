@@ -149,6 +149,16 @@ struct StudioView: View {
     // MARK: The bar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            // The diagnostics, both read-only, with or without a photo.
+            Menu("Frame tools", systemImage: "ellipsis") {
+                Button(IdentifyFrame.title, systemImage: "magnifyingglass") {
+                    Task { report = await IdentifyFrame.run(with: scanner) }
+                }
+                Button("Last send details", systemImage: "list.bullet.rectangle") { report = lastSend }
+                    .disabled(lastSend == nil)
+            }
+        }
         ToolbarItem(placement: .bottomBar) {
             PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label("Photos", systemImage: "photo.on.rectangle")
@@ -156,22 +166,13 @@ struct StudioView: View {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-            // A long press offers the hidden diagnostics: both only read.
-            Menu {
-                Button(IdentifyFrame.title, systemImage: "magnifyingglass") {
-                    Task { report = await IdentifyFrame.run(with: scanner) }
-                }
-                Button("Last send details", systemImage: "list.bullet.rectangle") { report = lastSend }
-                    .disabled(lastSend == nil)
-            } label: {
+            Button(action: startSend) {
                 HStack(spacing: 6) {
                     Image(systemName: "wave.3.right")
                     Text("Send to frame")
                 }
                 .fontWeight(.semibold)
                 .padding(.horizontal, 6)
-            } primaryAction: {
-                startSend()
             }
             .buttonStyle(.glassProminent)
             .disabled(!studio.canSend)
