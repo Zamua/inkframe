@@ -93,8 +93,9 @@ public enum FrameSend {
 /// edge of the field, can miss one. Only a frame that answers, and not as a
 /// Snap does, is identified as something else.
 public enum FrameDetector {
-    /// After connecting, before the first command.
-    public static let quietBeforeFirstCommand: Duration = .milliseconds(100)
+    /// After connecting, before the first command: time for the frame, which
+    /// runs on the phone's field, to charge. VidaBay's own app waits as long.
+    public static let quietBeforeFirstCommand: Duration = .milliseconds(600)
     /// Sendings of one read, the first included, while the frame stays silent.
     public static let triesPerRead = 3
     /// Between two sendings of a read the frame left unanswered.

@@ -27,9 +27,10 @@ for firmware, screen size and session value), then hands it to the first
 any firmware with a 400 x 400 screen (tested on `SN3G-31-V103`): the lock ID
 read, then the operation frame, the write start,
 223 packets of 2-bit pixels and the refresh, polled until the frame answers
-`09 03`. The firmware version only adds the official app's extras: a
-trailing zero packet from version 501, and the middle 12,000 bytes repeated
-for `SN60` / `SN3H-W` from 104 (both untried on a frame). Chip `26 52`
+`09 03`. The packets follow whatever number each reply names, as VidaBay's
+app does. The firmware version only adds a trailing zero packet from
+version 501 (untried); the official app's middle-repeat rule is for NFC-A
+frames, not this path. Chip `26 52`
 drops the APDU header, which Core NFC refuses to send: it is identified
 (`vidaBayHeaderless`) but has no driver, and a driver for it needs the
 operator's go. Some frames also answer Fudan's `00 D1` / `F0` protocol, which
@@ -95,9 +96,12 @@ the app does not use.
   on the wire for APDU frames; the hidden read-only "Identify frame" probe, to
   learn what an older frame answers before any driver is built for it.
 - v1.4.1: a command left unanswered (Core NFC error 102) is sent again, up
-  to 3 sendings, in the opener and the write (Core NFC's reply timeout is
-  fixed; VidaBay's Android app waits up to 30 s); unanswered opener reads end
-  as interrupted, not unsupported. Hidden "Last send details". Tested frames:
+  to 3 sendings, in the opener and the write (an app cannot set Core NFC's
+  reply timeout; VidaBay's Android app waits 3 s per command); unanswered
+  opener reads end as interrupted, not unsupported. 600 ms after connecting
+  before the first command, as VidaBay's app waits. Packets follow the
+  frame's named index with no status check (cap: 3 sendings per packet in
+  all); the middle repeat is gone. Hidden "Last send details". Tested frames:
   `SN3G-31-V103` writes; `SN3H-G-31-V100` identifies as an APDU frame and is
   written the same way, but its first send dropped at about packet 90.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
