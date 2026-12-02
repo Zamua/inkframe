@@ -13,6 +13,9 @@ struct SendStage: View {
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var scheme
+    /// Set as the stage starts to slide away: the guide and the close button
+    /// fade first, so no glass rides down over the studio.
+    @State private var leaving = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -22,7 +25,7 @@ struct SendStage: View {
                 ZStack(alignment: .topLeading) {
                     Paper()
                     FrameGuide(hold: hold, ink: ink)
-                        .opacity(isFinished ? 0 : 1)
+                        .opacity(isFinished || leaving ? 0 : 1)
                     card
                         .frame(width: layout.size.width)
                         .offset(y: layout.cardTop)
@@ -37,14 +40,17 @@ struct SendStage: View {
                     bottom(layout)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
+                // The guide is drawn mostly off the screen: keep it there
+                // while the stage slides down.
+                .clipped()
             }
         }
         .ignoresSafeArea()
         .statusBarHidden()
         .tint(inkRed)
         .overlay(alignment: .topTrailing) {
-            if run.phase == .align || isFinished {
-                Button("Close", systemImage: "xmark", action: close)
+            if (run.phase == .align || isFinished) && !leaving {
+                Button("Close", systemImage: "xmark", action: leave)
                     .labelStyle(.iconOnly)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
@@ -68,6 +74,18 @@ struct SendStage: View {
             }
         }
     }
+
+    /// Fades the guide and the close button, then closes the stage.
+    private func leave() {
+        guard !leaving else { return }
+        withAnimation(.easeOut(duration: Self.fadeBeforeLeaving)) { leaving = true }
+        Task {
+            try? await Task.sleep(for: .seconds(Self.fadeBeforeLeaving))
+            close()
+        }
+    }
+
+    private static let fadeBeforeLeaving = 0.15
 
     private var isFinished: Bool {
         if case .finished = run.phase { true } else { false }
@@ -263,15 +281,15 @@ struct SendStage: View {
             VStack(spacing: 10) {
                 switch ending {
                 case .shown:
-                    wideButton("Done", prominent: true, action: close)
+                    wideButton("Done", prominent: true, action: leave)
                 case .ask:
                     wideButton("Yes, it's there", prominent: true) { run.confirmShown() }
                     wideButton("Send again", prominent: false) { run.lineUpAgain() }
                 case .interrupted:
                     wideButton("Try again", prominent: true) { run.lineUpAgain() }
-                    wideButton("Not now", prominent: false, action: close)
+                    wideButton("Not now", prominent: false, action: leave)
                 case .unsupported, .noNFC:
-                    wideButton("OK", prominent: true, action: close)
+                    wideButton("OK", prominent: true, action: leave)
                 }
             }
         }
