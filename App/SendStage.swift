@@ -330,7 +330,8 @@ struct SendStage: View {
         case .ask:
             return nil
         case .interrupted:
-            return "The phone and the frame lost touch, so the frame didn't change. Line it up again and keep still."
+            return "The phone and the frame lost touch, so the frame didn't change. Line it up again and keep still. "
+                + "If it stops again, shift the frame a little along the top of the phone: it may be just off the reader."
         case .unsupported(.unknown):
             return "It didn't answer the way Snap frames do, so nothing was written."
         case .unsupported(.vidaBayHeaderless):
