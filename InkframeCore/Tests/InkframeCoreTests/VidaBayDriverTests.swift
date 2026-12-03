@@ -431,7 +431,7 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(outcome == .shown)
         #expect(link.exchanges.map(\.command) == frame.sent)
         let report = SendLog.report(link.exchanges, outcome: outcome, context: ["App 1.4.1"])
-        #expect(report.contains("Outcome: shown"))
+        #expect(report.contains("App 1.4.1\nFrame: firmware SN3G-31-V103, 400 x 400\nOutcome: shown"))
         #expect(report.contains("Packets: 225 sent, up to packet 223; asked for again by the frame 1, "
             + "sent again after no answer 1"))
         #expect(report.contains("Unanswered: 1, link lost: 0"))
@@ -450,5 +450,6 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         let report = SendLog.report(link.exchanges, outcome: outcome)
         #expect(report.hasSuffix("Outcome: interrupted (stopped before the refresh)\nExchanges: 1, 0 ms on the link\n"
             + "Unanswered: 0, link lost: 1\n\n1. Status query: link lost (0 ms)"))
+        #expect(!report.contains("Frame:"))
     }
 }

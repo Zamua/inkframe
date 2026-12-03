@@ -59,6 +59,7 @@ public enum SendLog {
 
     public static func report(_ exchanges: [Exchange], outcome: WriteOutcome, context: [String] = []) -> String {
         var lines = ["inkframe: last send"] + context
+        if let frame = frame(in: exchanges) { lines.append("Frame: firmware \(frame.firmware), \(frame.screen)") }
         lines.append("Outcome: \(describe(outcome))")
         lines += summary(exchanges)
         lines.append("")
@@ -71,6 +72,17 @@ public enum SendLog {
             lines += numbered.suffix(shownLast).map(line)
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// What the frame's info read reported, if it answered.
+    private static func frame(in exchanges: [Exchange]) -> VidaBayInfo? {
+        exchanges.lazy.compactMap { exchange -> VidaBayInfo? in
+            guard exchange.command == VidaBayProtocol.infoRead, case let .reply(response) = exchange.answer else {
+                return nil
+            }
+            let reply = VidaBayReply(response)
+            return reply.carriesSuccess ? VidaBayInfo(reply) : nil
+        }.first
     }
 
     static func describe(_ outcome: WriteOutcome) -> String {

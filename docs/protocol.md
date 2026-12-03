@@ -204,7 +204,8 @@ as text to copy or share. It writes nothing and sends nothing anywhere.
 
 The same menu has "Last send details": the last send that reached a frame,
 exchange by exchange (each command named, the start of each reply, the time
-each took), with counts of packets, re-sends and unanswered commands. Packet
+each took), with the firmware and screen the info read reported, and counts
+of packets, re-sends and unanswered commands. Packet
 data and the lock ID are not shown, and the details are kept in memory only.
 
 ## What Inkframe never sends
