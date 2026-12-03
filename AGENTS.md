@@ -159,5 +159,8 @@ the app does not use.
   info read unanswered three quick times. The 600 ms settle stays (the
   first command answered every time). The interrupted ending adds: shift
   the frame a little along the top of the phone if it stops again.
+- v1.5.7: Last send details names the frame's firmware and screen when
+  its info read answered (the reply itself is cut short, so the version
+  did not show). Identify already names them.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
