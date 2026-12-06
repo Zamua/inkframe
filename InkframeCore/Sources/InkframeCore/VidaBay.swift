@@ -15,15 +15,47 @@ public enum VidaBayProtocol {
     /// cannot send.
     public static let headerlessChip: [UInt8] = [0x26, 0x52]
 
+    /// Each command this app sends, named by the function bytes its frame
+    /// opens with: the one place they are written.
+    public enum Function: Sendable, CaseIterable {
+        case statusQuery, infoRead, lockIDRead, operation, writeStart, imagePacket, refresh
+
+        public var bytes: [UInt8] {
+            switch self {
+            case .statusQuery: [0x00, 0x00, 0x00, 0x00]
+            case .infoRead: [0x00, 0x4A, 0x01, 0x00]
+            case .lockIDRead: [0x00, 0x4A, 0x01, 0x09]
+            case .operation: [0x00, 0x4A, 0x09, 0x00]
+            case .writeStart: [0x00, 0x4A, 0x09, 0x01]
+            case .imagePacket: [0x00, 0x4A, 0x09, 0x02]
+            case .refresh: [0x00, 0x4A, 0x05, 0x00]
+            }
+        }
+    }
+
+    /// Which of this app's commands `command` is; nil for any other bytes.
+    public static func function(of command: [UInt8]) -> Function? {
+        guard command.starts(with: instruction) else { return nil }
+        let opening = Array(body(of: command).prefix(4))
+        return Function.allCases.first { $0.bytes == opening }
+    }
+
+    /// The number of the image packet `command`; nil for any other command.
+    public static func packetIndex(of command: [UInt8]) -> Int? {
+        let body = body(of: command)
+        guard function(of: command) == .imagePacket, body.count >= 6 else { return nil }
+        return Int(body[4]) << 8 | Int(body[5])
+    }
+
     /// The first command of every operation: chip ID and cipher type.
-    public static let statusQuery = command([0x00, 0x00, 0x00, 0x00, 0x01])
+    public static let statusQuery = command(Function.statusQuery.bytes + [0x01])
     /// Version, panel fields and, in its last 4 bytes, the session value.
-    public static let infoRead = command([0x00, 0x4A, 0x01, 0x00])
+    public static let infoRead = command(Function.infoRead.bytes)
 
     /// The ID the frame is registered under. VidaBay's app reads it before
     /// every operation; this app only reads it, in the same place.
     public static func lockIDRead(session: [UInt8]) -> [UInt8] {
-        command([0x00, 0x4A, 0x01, 0x09, 0x00], session: session)
+        command(Function.lockIDRead.bytes + [0x00], session: session)
     }
 
     // MARK: Image write ("refresh screen")
@@ -34,19 +66,19 @@ public enum VidaBayProtocol {
     /// Names the operation to come, "refresh screen": sent after the lock ID
     /// read and before the write start.
     public static func refreshScreenOperation(session: [UInt8]) -> [UInt8] {
-        command([0x00, 0x4A, 0x09, 0x00, 0x00, 0xFF], session: session)
+        command(Function.operation.bytes + [0x00, 0xFF], session: session)
     }
 
     /// Opens an image write of `packets` packets. The `02` marks an ISO-DEP
     /// frame.
     public static func writeStart(packets: Int, session: [UInt8]) -> [UInt8] {
-        command([0x00, 0x4A, 0x09, 0x01, 0x02] + bigEndian(packets), session: session)
+        command(Function.writeStart.bytes + [0x02] + bigEndian(packets), session: session)
     }
 
     /// Packet `index` (counted from 1) carrying one of `chunks(_:)`, then one
     /// zero byte. It has no session value.
     public static func imagePacket(index: Int, chunk: [UInt8]) -> [UInt8] {
-        apdu([0x00, 0x4A, 0x09, 0x02] + bigEndian(index) + chunk + [0x00])
+        apdu(Function.imagePacket.bytes + bigEndian(index) + chunk + [0x00])
     }
 
     /// The packet some firmware takes after the last of `packets`
@@ -58,7 +90,7 @@ public enum VidaBayProtocol {
     /// Starts the redraw, and is sent again as a status poll until the reply's
     /// function bytes are `09 03`.
     public static func refresh(session: [UInt8]) -> [UInt8] {
-        command([0x00, 0x4A, 0x05, 0x00], session: session)
+        command(Function.refresh.bytes, session: session)
     }
 
     /// The image cut into packets: 180-byte chunks, each followed by the 8-bit
@@ -86,6 +118,11 @@ public enum VidaBayProtocol {
     static func apdu(_ body: [UInt8]) -> [UInt8] {
         precondition(body.count <= 0xFF, "a short APDU body is at most 255 bytes")
         return instruction + [UInt8(body.count)] + body
+    }
+
+    /// A command without its APDU header: the frame or packet it carries.
+    static func body(of command: [UInt8]) -> [UInt8] {
+        Array(command.dropFirst(instruction.count + 1))
     }
 
     /// A 32-byte frame: `function`, zeros, and `session` at the end.
@@ -148,6 +185,16 @@ public struct VidaBayReply: Sendable, Equatable {
     /// Payload bytes 6 and 7, big-endian: in a write, the packet the frame
     /// wants next.
     public var nextIndex: Int? { payload(6, 2).map { Int($0[0]) << 8 | Int($0[1]) } }
+}
+
+extension LinkAnswer {
+    /// The reply, read at the protocol's offsets, when it carries `90 00`;
+    /// nil for a refusal or no reply.
+    public var accepted: VidaBayReply? {
+        guard case let .reply(response) = self else { return nil }
+        let reply = VidaBayReply(response)
+        return reply.carriesSuccess ? reply : nil
+    }
 }
 
 /// What the info read reports about the frame.

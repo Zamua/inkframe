@@ -76,13 +76,8 @@ public enum SendLog {
 
     /// What the frame's info read reported, if it answered.
     private static func frame(in exchanges: [Exchange]) -> VidaBayInfo? {
-        exchanges.lazy.compactMap { exchange -> VidaBayInfo? in
-            guard exchange.command == VidaBayProtocol.infoRead, case let .reply(response) = exchange.answer else {
-                return nil
-            }
-            let reply = VidaBayReply(response)
-            return reply.carriesSuccess ? VidaBayInfo(reply) : nil
-        }.first
+        exchanges.lazy.filter { $0.command == VidaBayProtocol.infoRead }
+            .compactMap { $0.answer.accepted.flatMap(VidaBayInfo.init) }.first
     }
 
     static func describe(_ outcome: WriteOutcome) -> String {
@@ -95,7 +90,9 @@ public enum SendLog {
     }
 
     private static func summary(_ exchanges: [Exchange]) -> [String] {
-        let packets = exchanges.compactMap { exchange in packetIndex(exchange.command).map { ($0, exchange) } }
+        let packets = exchanges.compactMap { exchange in
+            VidaBayProtocol.packetIndex(of: exchange.command).map { ($0, exchange) }
+        }
         var askedAgain = 0
         var sentAgain = 0
         for (previous, next) in zip(packets, packets.dropFirst()) where previous.0 == next.0 {
@@ -134,7 +131,7 @@ public enum SendLog {
     /// The reply as shown: the lock ID read's without its data, a long one
     /// cut short.
     private static func shown(_ raw: [UInt8], for command: [UInt8]) -> String {
-        if function(command) == [0x00, 0x4A, 0x01, 0x09] {
+        if VidaBayProtocol.function(of: command) == .lockIDRead {
             return FrameProbe.hex(Array(raw.prefix(8))) + " (lock ID not shown)"
         }
         let head = 12
@@ -143,27 +140,17 @@ public enum SendLog {
     }
 
     private static func name(_ command: [UInt8]) -> String {
-        if command == VidaBayProtocol.statusQuery { return "Status query" }
-        if let index = packetIndex(command) { return "Packet \(index)" }
-        return switch function(command) {
-        case [0x00, 0x4A, 0x01, 0x00]: "Info read"
-        case [0x00, 0x4A, 0x01, 0x09]: "Lock ID read"
-        case [0x00, 0x4A, 0x09, 0x00]: "Operation"
-        case [0x00, 0x4A, 0x09, 0x01]: "Write start"
-        case [0x00, 0x4A, 0x05, 0x00]: "Refresh"
-        case let other: FrameProbe.hex(other)
+        if let index = VidaBayProtocol.packetIndex(of: command) { return "Packet \(index)" }
+        return switch VidaBayProtocol.function(of: command) {
+        case .statusQuery: "Status query"
+        case .infoRead: "Info read"
+        case .lockIDRead: "Lock ID read"
+        case .operation: "Operation"
+        case .writeStart: "Write start"
+        case .imagePacket: "Packet"
+        case .refresh: "Refresh"
+        case nil: FrameProbe.hex(Array(VidaBayProtocol.body(of: command).prefix(4)))
         }
-    }
-
-    /// The function bytes, after the APDU header.
-    private static func function(_ command: [UInt8]) -> [UInt8] {
-        Array(command.dropFirst(VidaBayProtocol.instruction.count + 1).prefix(4))
-    }
-
-    private static func packetIndex(_ command: [UInt8]) -> Int? {
-        let body = Array(command.dropFirst(VidaBayProtocol.instruction.count + 1))
-        guard body.count >= 6, Array(body.prefix(4)) == [0x00, 0x4A, 0x09, 0x02] else { return nil }
-        return Int(body[4]) << 8 | Int(body[5])
     }
 
     private static func ms(_ duration: Duration) -> String { "\(Int(duration / .milliseconds(1))) ms" }
