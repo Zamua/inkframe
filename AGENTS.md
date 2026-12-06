@@ -47,6 +47,8 @@ the app does not use.
   offsets, `VidaBayInfo`), `VidaBayDriver.swift` (the APDU write),
   `FrameProbe.swift` (the read-only identify probe and its text report),
   `SendLog.swift` (`RecordingLink` and the "Last send details" text),
+  `FrameScan.swift` (one scan's lifecycle as states, events and effects,
+  which `FrameScanner` carries out),
   `VidaBayScreen.swift` (panel colors and packing) and `Photo.swift`
   (`PhotoCrop`, the OKLab match and dither to the panel's colors). Tests use
   a model frame (`VidaBayDriverTests`) or a scripted link (`FrameTests`) and
@@ -66,7 +68,9 @@ the app does not use.
   the haptics under the scan sheet, and `Hold` the
   hold's real-size geometry (`SnapFrame` in millimetres). `FrameScanner` is
   the Core NFC adapter: it runs one `FrameOperation` per scan and returns its
-  result, or nil when no frame was reached. `IdentifyFrame` runs the probe
+  result, or nil when no frame was reached. A session that ends while the
+  operation runs (Core NFC's 60 s limit, Cancel) still returns the
+  operation's result: its commands fail as a lost link. `IdentifyFrame` runs the probe
   (Send's long press, "Identify frame"); `SendRun` records each send
   through a `RecordingLink` for "Last send details" (same menu, memory
   only); both
@@ -162,5 +166,10 @@ the app does not use.
 - v1.5.7: Last send details names the frame's firmware and screen when
   its info read answered (the reply itself is cut short, so the version
   did not show). Identify already names them.
+- v1.5.8: a session that ends mid-write (Core NFC's 60 s limit from the
+  scan's start, or Cancel) ends the send as interrupted, or "Is your
+  picture on the frame?" after the refresh, and its Last send details are
+  kept. Before, the stage went back to lining up and the send's details
+  were lost. An old session's late ending can no longer end a new scan.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
