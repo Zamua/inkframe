@@ -16,6 +16,15 @@ public struct PhotoCrop: Sendable, Equatable, Codable {
         self.centerY = centerY
     }
 
+    /// Decoded through `init`, so a stored crop keeps to the same limits as a
+    /// new one.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(zoom: values.decode(Double.self, forKey: .zoom),
+                      centerX: values.decode(Double.self, forKey: .centerX),
+                      centerY: values.decode(Double.self, forKey: .centerY))
+    }
+
     /// The square in the photo's pixels, top-left origin.
     public struct Square: Sendable, Equatable {
         public var x: Double
