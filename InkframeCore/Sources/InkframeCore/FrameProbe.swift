@@ -24,7 +24,7 @@ public enum FrameProbe {
     }
 
     /// The info read's 32-byte frame without the APDU header.
-    static let bareInfoRead = Array(VidaBayProtocol.infoRead.dropFirst(VidaBayProtocol.instruction.count + 1))
+    static let bareInfoRead = VidaBayProtocol.body(of: VidaBayProtocol.infoRead)
     /// The bare frame as a short APDU: its fifth byte, a zero, becomes the
     /// length of the 27 bytes after it.
     static let infoReadWithLength = Array(bareInfoRead.prefix(4)) + [0x1B] + Array(bareInfoRead.dropFirst(5))
@@ -45,7 +45,7 @@ public enum FrameProbe {
 
         await pause(FrameDetector.quietBeforeFirstCommand)
         guard await send("Status query", VidaBayProtocol.statusQuery) else { return steps }
-        let status = accepted(steps.last)
+        let status = steps.last?.answer.accepted
         if let status, FrameDetector.takesTheInfoRead(status) {
             guard await send("Info read", VidaBayProtocol.infoRead) else { return steps }
         } else if status?.payload(2, 2) == VidaBayProtocol.headerlessChip {
@@ -77,8 +77,8 @@ public enum FrameProbe {
             case .lost: lines.append("   < link lost (\(ms) ms)")
             }
         }
-        let status = steps.first { $0.command == VidaBayProtocol.statusQuery }.flatMap(accepted)
-        let info = steps.first { $0.command == VidaBayProtocol.infoRead }.flatMap(accepted)
+        let status = steps.first { $0.command == VidaBayProtocol.statusQuery }?.answer.accepted
+        let info = steps.first { $0.command == VidaBayProtocol.infoRead }?.answer.accepted
         lines += ["", "Identified as: \(describe(FrameDetector.identity(status: status, info: info)))"]
         return lines.joined(separator: "\n")
     }
@@ -91,12 +91,6 @@ public enum FrameProbe {
         case .vidaBayHeaderless: return "VidaBay chip 26 52, frames without the APDU header (no driver yet)"
         case .unknown: return "unknown (no driver)"
         }
-    }
-
-    private static func accepted(_ step: Step?) -> VidaBayReply? {
-        guard case let .reply(response) = step?.answer else { return nil }
-        let reply = VidaBayReply(response)
-        return reply.carriesSuccess ? reply : nil
     }
 
     private static func notes(on step: Step, reply: VidaBayReply) -> [String] {

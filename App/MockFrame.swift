@@ -10,21 +10,19 @@ struct MockFrame: FrameLink {
 
     func transmit(_ command: [UInt8]) async throws -> APDUResponse {
         try await Task.sleep(for: .milliseconds(1))
-        if command == VidaBayProtocol.statusQuery { return Self.reply([0x00, 0x00], data: [0x02]) }
-        let function = Array(command.dropFirst(VidaBayProtocol.instruction.count + 1).prefix(4))
-        switch function {
-        case [0x00, 0x4A, 0x01, 0x00]:
+        switch VidaBayProtocol.function(of: command) {
+        case .statusQuery: return Self.reply([0x00, 0x00], data: [0x02])
+        case .infoRead:
             let name = Array("SN3H-G-31-V100".utf8)
             let size: [UInt8] = [0x01, 0x90, 0x01, 0x90]
             return Self.response([0x90, 0x00, 0x01, 0x00, 0x03, 0x00] + name + [0x02] + size + [UInt8](repeating: 0, count: 7))
-        case [0x00, 0x4A, 0x01, 0x09]: return Self.reply([0x01, 0x09], data: [UInt8](repeating: 0x11, count: 12))
-        case [0x00, 0x4A, 0x09, 0x00]: return Self.reply([0x09, 0x00])
-        case [0x00, 0x4A, 0x09, 0x01]: return Self.reply([0x09, 0x01], data: [0x00, 0x01])
-        case [0x00, 0x4A, 0x09, 0x02]:
-            let index = Int(command[9]) << 8 | Int(command[10])
-            guard index < silentFrom else { throw NoResponse() }
+        case .lockIDRead: return Self.reply([0x01, 0x09], data: [UInt8](repeating: 0x11, count: 12))
+        case .operation: return Self.reply([0x09, 0x00])
+        case .writeStart: return Self.reply([0x09, 0x01], data: [0x00, 0x01])
+        case .imagePacket:
+            guard let index = VidaBayProtocol.packetIndex(of: command), index < silentFrom else { throw NoResponse() }
             return Self.reply([0x09, 0x02], data: [UInt8((index + 1) >> 8), UInt8((index + 1) & 0xFF)])
-        default: return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
+        case .refresh, nil: return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
         }
     }
 

@@ -25,6 +25,34 @@ import Testing
             == header + [0x00, 0x4A, 0x05, 0x00] + zeros(24) + session)
     }
 
+    @Test func everyCommandIsKnownAgainByItsFunction() {
+        let chunk = zeros(181)
+        let sent: [(VidaBayProtocol.Function, [UInt8])] = [
+            (.statusQuery, VidaBayProtocol.statusQuery),
+            (.infoRead, VidaBayProtocol.infoRead),
+            (.lockIDRead, VidaBayProtocol.lockIDRead(session: session)),
+            (.operation, VidaBayProtocol.refreshScreenOperation(session: session)),
+            (.writeStart, VidaBayProtocol.writeStart(packets: 223, session: session)),
+            (.imagePacket, VidaBayProtocol.imagePacket(index: 7, chunk: chunk)),
+            (.imagePacket, VidaBayProtocol.trailingPacket(after: 223)),
+            (.refresh, VidaBayProtocol.refresh(session: session)),
+        ]
+        for (function, command) in sent { #expect(VidaBayProtocol.function(of: command) == function) }
+        #expect(Set(sent.map(\.0)) == Set(VidaBayProtocol.Function.allCases))
+    }
+
+    @Test func onlyImagePacketsHaveANumber() {
+        #expect(VidaBayProtocol.packetIndex(of: VidaBayProtocol.imagePacket(index: 0x0102, chunk: zeros(181))) == 0x0102)
+        #expect(VidaBayProtocol.packetIndex(of: VidaBayProtocol.trailingPacket(after: 223)) == 224)
+        #expect(VidaBayProtocol.packetIndex(of: VidaBayProtocol.writeStart(packets: 223, session: session)) == nil)
+    }
+
+    @Test func otherBytesAreNoneOfOurCommands() {
+        #expect(VidaBayProtocol.function(of: [0x00, 0xD1, 0x00, 0x00, 0x00]) == nil)
+        #expect(VidaBayProtocol.function(of: VidaBayProtocol.body(of: VidaBayProtocol.infoRead)) == nil)
+        #expect(VidaBayProtocol.function(of: []) == nil)
+    }
+
     @Test func chunksCarryTheirSumAndTheLastGoesAsZerosPaddedWithFF() {
         let image = (0..<40_000).map { UInt8(truncatingIfNeeded: $0 * 7 + $0 / 251) }
         let chunks = VidaBayProtocol.chunks(image)
