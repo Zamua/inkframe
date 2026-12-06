@@ -171,5 +171,12 @@ the app does not use.
   picture on the frame?" after the refresh, and its Last send details are
   kept. Before, the stage went back to lining up and the send's details
   were lost. An old session's late ending can no longer end a new scan.
+- v1.5.9: a crop drag the system cancels (Home, a call, an edge pull) ends
+  like a lift, so the preview renders and Send comes back; before, both
+  stayed stuck until the next touch. A photo picked while an earlier one is
+  still loading stays: the earlier one is dropped when it arrives. A stored
+  crop decodes through its init, so a corrupt zoom stays within limits.
+  Each command's function bytes are named once (`VidaBayProtocol.Function`)
+  and parsed beside their builders; the same bytes go on the wire.
 - Known protocol quirk: the last packet goes as zeros, so the bottom row's
   160 leftmost pixels always show black.
