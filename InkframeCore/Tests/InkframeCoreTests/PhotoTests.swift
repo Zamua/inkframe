@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import InkframeCore
 
@@ -40,6 +41,17 @@ private func count(_ color: PanelColor, in screen: VidaBayScreen) -> Int { scree
         let crop = PhotoCrop().zoomed(by: 4, width: 4000, height: 3000).panned(by: -10, -10, width: 4000, height: 3000)
         let square = crop.zoomed(by: 0.5, width: 4000, height: 3000).square(width: 4000, height: 3000)
         #expect(square.x + square.side == 4000 && square.y + square.side == 3000)
+    }
+
+    @Test func aStoredCropComesBackTheSame() throws {
+        let crop = PhotoCrop().zoomed(by: 2.5, width: 4000, height: 3000).panned(by: 0.2, -0.1, width: 4000, height: 3000)
+        #expect(try JSONDecoder().decode(PhotoCrop.self, from: JSONEncoder().encode(crop)) == crop)
+    }
+
+    @Test(arguments: [(0.0, 1.0), (-3, 1), (99, PhotoCrop.maxZoom)] as [(Double, Double)])
+    func aStoredZoomOutsideTheLimitsIsBroughtWithinThem(stored: Double, zoom: Double) throws {
+        let json = Data(#"{"zoom": \#(stored), "centerX": 0.5, "centerY": 0.5}"#.utf8)
+        #expect(try JSONDecoder().decode(PhotoCrop.self, from: json).zoom == zoom)
     }
 }
 
