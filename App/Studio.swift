@@ -34,6 +34,8 @@ final class Studio {
 
     private let store: PhotoStore
     private var renderTask: Task<Void, Never>?
+    /// Counts photo loads, so only the latest one lands.
+    private var loads = 0
 
     init(store: PhotoStore = .standard) {
         self.store = store
@@ -61,14 +63,19 @@ final class Studio {
     }
 
     /// Decodes the new photo to upright pixels, which leaves its metadata
-    /// behind, and frames it whole.
+    /// behind, and frames it whole. Only the latest photo asked for lands: a
+    /// slow one (a download from iCloud) that arrives after a newer pick is
+    /// dropped.
     private func load(_ bytes: () async -> Data?) async {
+        loads += 1
+        let load = loads
         loading = true
         loadFailed = false
-        defer { loading = false }
-        guard let data = await bytes(),
-              let image = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.upright(data) }).value
-        else {
+        defer { if load == loads { loading = false } }
+        let data = await bytes()
+        let image = await Task.detached(priority: .userInitiated) { data.flatMap(PhotoRenderer.upright) }.value
+        guard load == loads else { return }
+        guard let image else {
             loadFailed = true
             return
         }
