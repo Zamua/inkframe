@@ -37,12 +37,16 @@ struct ScreenImage: View {
 }
 
 /// The photo seen through a square, placed by `crop`: drag to move it, pinch
-/// to zoom. `onEnd` runs when the fingers lift.
+/// to zoom. `onEnd` runs once when the fingers lift, or when the system takes
+/// the touch away (a call, a pull from the screen's edge), which SwiftUI
+/// reports only by resetting gesture state, not through `onEnded`.
 struct CropSurface: View {
     let photo: CGImage
     @Binding var crop: PhotoCrop
     var onEnd: () -> Void = {}
+    /// The crop when the gesture began; nil between gestures.
     @State private var start: PhotoCrop?
+    @GestureState private var touching = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -58,6 +62,7 @@ struct CropSurface: View {
                 .clipped()
                 .contentShape(Rectangle())
                 .gesture(SimultaneousGesture(DragGesture(minimumDistance: 1), MagnifyGesture())
+                    .updating($touching) { _, touching, _ in touching = true }
                     .onChanged { value in
                         let base = start ?? crop
                         start = base
@@ -69,12 +74,18 @@ struct CropSurface: View {
                         }
                         crop = next
                     }
-                    .onEnded { _ in
-                        start = nil
-                        onEnd()
-                    })
+                    .onEnded { _ in end() })
+                .onChange(of: touching) { _, touching in if !touching { end() } }
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    /// The gesture is over, by either path; the second to arrive finds
+    /// nothing to end.
+    private func end() {
+        guard start != nil else { return }
+        start = nil
+        onEnd()
     }
 }
 
