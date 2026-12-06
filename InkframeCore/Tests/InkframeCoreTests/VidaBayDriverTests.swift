@@ -441,6 +441,31 @@ private let writeStart = VidaBayProtocol.writeStart(packets: 223, session: sessi
         #expect(report.hasSuffix("Refresh: 50 20 90 00 09 03 01 00 00 00 00 00 ... 90 00 (0 ms)"))
     }
 
+    @Test func eachAnswerAndOutcomeHasItsOwnWords() throws {
+        let exchanges = [
+            SendLog.Exchange(command: VidaBayProtocol.statusQuery, answer: .reply(try reply("01 02").response()),
+                             elapsed: .milliseconds(3)),
+            SendLog.Exchange(command: VidaBayProtocol.infoRead, answer: .silent, elapsed: .milliseconds(1300)),
+            SendLog.Exchange(command: [0x00, 0xD1, 0x00, 0x00, 0x00], answer: .unsendable, elapsed: .zero),
+        ]
+        let report = SendLog.report(exchanges, outcome: .unconfirmed)
+        #expect(report.contains("Outcome: unconfirmed (refresh sent, never reported done)"))
+        #expect(report.contains("Unanswered: 1, link lost: 0"))
+        #expect(report.contains("1. Status query: 01 02 90 00 (3 ms)"))
+        #expect(report.contains("2. Info read: no answer: the frame stayed connected (1300 ms)"))
+        #expect(report.contains("3. 00 D1 00 00: not sent: Core NFC refused it as an APDU (0 ms)"))
+        #expect(SendLog.report([], outcome: .unsupported(.vidaBayHeaderless)).contains(
+            "Outcome: unsupported: VidaBay chip 26 52, frames without the APDU header (no driver yet)"))
+    }
+
+    @Test func aFrameNoDriverCanWriteGetsNoCommand() async {
+        let frame = ModelFrame()
+        let outcome = await VidaBayDriver().write(patterned, to: .vidaBayHeaderless, link: frame,
+                                                  deadline: .now + .seconds(60), onStep: { _ in }, pause: { _ in })
+        #expect(outcome == .unsupported(.vidaBayHeaderless))
+        #expect(frame.sent.isEmpty)
+    }
+
     @Test func aShortSendIsShownWhole() async {
         let frame = ModelFrame()
         frame.status = lost

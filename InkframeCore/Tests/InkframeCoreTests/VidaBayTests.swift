@@ -51,6 +51,7 @@ import Testing
         #expect(VidaBayProtocol.function(of: [0x00, 0xD1, 0x00, 0x00, 0x00]) == nil)
         #expect(VidaBayProtocol.function(of: VidaBayProtocol.body(of: VidaBayProtocol.infoRead)) == nil)
         #expect(VidaBayProtocol.function(of: []) == nil)
+        #expect(VidaBayProtocol.body(of: [0x00, 0xD1, 0x00, 0x00, 0x00]) == [0x00, 0xD1, 0x00, 0x00, 0x00])
     }
 
     @Test func chunksCarryTheirSumAndTheLastGoesAsZerosPaddedWithFF() {
@@ -79,6 +80,7 @@ import Testing
         #expect(reply.payload == [0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
         #expect(reply.session == [0x03, 0x04, 0x05, 0x06])
         #expect(reply.payload(4, 3) == nil)
+        #expect(VidaBayReply(APDUResponse(data: Data([0x01, 0x02]), sw1: 0x90, sw2: 0x00)).session == nil)
     }
 
     @Test(arguments: [
@@ -117,6 +119,7 @@ import Testing
         ("SN3G-31-V501", 501, true),
         ("SN3G-31-v 612", 612, true),
         ("SN3G-31-V601\u{0}?", 601, true),
+        ("SN3G-31-V601-X", 601, true),
         ("SN60-1-V9999", 9999, true),
         ("SN3G-31-Vxyz", nil, false),
         ("", nil, false),

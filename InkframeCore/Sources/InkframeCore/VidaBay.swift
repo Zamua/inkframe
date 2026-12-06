@@ -120,9 +120,11 @@ public enum VidaBayProtocol {
         return instruction + [UInt8(body.count)] + body
     }
 
-    /// A command without its APDU header: the frame or packet it carries.
+    /// A command without its APDU header: the frame or packet it carries. A
+    /// command sent without the header (Fudan's `00 D1`) is all body.
     static func body(of command: [UInt8]) -> [UInt8] {
-        Array(command.dropFirst(instruction.count + 1))
+        guard command.starts(with: instruction) else { return command }
+        return Array(command.dropFirst(instruction.count + 1))
     }
 
     /// A 32-byte frame: `function`, zeros, and `session` at the end.
