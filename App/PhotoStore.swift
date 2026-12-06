@@ -41,6 +41,8 @@ struct PhotoStore: Sendable {
         write(data, to: settingsURL)
     }
 
+    /// Best effort: a failed write loses only where the app reopens, never
+    /// the photo in the library or a send, so errors are dropped.
     private func write(_ data: Data, to url: URL) {
         var folder = folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
